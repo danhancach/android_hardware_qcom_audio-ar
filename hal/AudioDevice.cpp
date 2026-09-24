@@ -65,6 +65,42 @@
 #include "battery_listener.h"
 
 #define MIC_CHARACTERISTICS_XML_FILE "/vendor/etc/microphone_characteristics.xml"
+
+/*
+ * Sony libar-pal vendor PAL_PARAM_ID (stock audio.primary.kalama bridge).
+ * 1003: SetParameters - payload = dia chi str_parms* (8 byte).
+ * 1004: GetParameters - payload = {query, reply} (hai str_parms*).
+ * 1005: sau DEVICE_CONNECTION - payload 20 byte (android + pal id + reserved).
+ */
+enum : uint32_t {
+    PAL_PARAM_ID_SONY_SET_PARAMETERS = 1003,
+    PAL_PARAM_ID_SONY_GET_PARAMETERS = 1004,
+    PAL_PARAM_ID_SONY_DEVICE_CONNECTION = 1005,
+};
+
+struct sony_pal_param_device_connection {
+    uint32_t android_device;
+    uint32_t pal_device;
+    uint32_t reserved0; /* stock: 1 */
+    uint32_t reserved1; /* stock: 0xffffffff */
+    int32_t reserved2;  /* stock: -1 */
+};
+
+static void sony_pal_notify_device_connection(audio_devices_t android_device,
+                                              pal_device_id_t pal_device) {
+    struct sony_pal_param_device_connection sony_dev = {
+        .android_device = static_cast<uint32_t>(android_device),
+        .pal_device = static_cast<uint32_t>(pal_device),
+        .reserved0 = 1,
+        .reserved1 = 0xffffffffu,
+        .reserved2 = -1,
+    };
+    int32_t sret = pal_set_param(PAL_PARAM_ID_SONY_DEVICE_CONNECTION,
+                                 (void *)&sony_dev, sizeof(sony_dev));
+    if (sret)
+        AHAL_VERBOSE("Sony device connection bridge 1005 ret %d", sret);
+}
+
 static pal_device_id_t in_snd_device = PAL_DEVICE_NONE;
 microphone_characteristics_t AudioDevice::microphones;
 snd_device_to_mic_map_t AudioDevice::microphone_maps[PAL_MAX_INPUT_DEVICES];
@@ -1589,6 +1625,9 @@ int AudioDevice::SetParameters(const char *kvpairs) {
                 if (ret!=0) {
                     AHAL_ERR("pal set param failed for device connection, pal_device_ids:%d",
                              pal_device_ids[i]);
+                } else {
+                    /* Stock: them PAL 1005 sau DEVICE_CONNECTION */
+                    sony_pal_notify_device_connection(device, pal_device_ids[i]);
                 }
             }
             AHAL_INFO("pal set param success  for device connection");
@@ -1786,6 +1825,9 @@ int AudioDevice::SetParameters(const char *kvpairs) {
                         sizeof(pal_param_device_connection_t));
                 if (ret!=0) {
                     AHAL_ERR("pal set param failed for device disconnect");
+                } else {
+                    /* Stock: them PAL 1005 sau DEVICE_CONNECTION (disconnect) */
+                    sony_pal_notify_device_connection(device, pal_device_ids[i]);
                 }
                 AHAL_INFO("pal set param sucess for device disconnect");
             }
@@ -1822,7 +1864,6 @@ int AudioDevice::SetParameters(const char *kvpairs) {
 
         if (voice_)
             voice_->get_voice_call_state(&mode);
-        param_bt_a2dp.is_in_call = (mode != AUDIO_MODE_NORMAL);
 
         AHAL_INFO("BT A2DP Suspended = %s, command received", value);
         ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_SUSPENDED, (void *)&param_bt_a2dp,
@@ -2036,7 +2077,6 @@ int AudioDevice::SetParameters(const char *kvpairs) {
 
         if (voice_)
             voice_->get_voice_call_state(&mode);
-        param_bt_a2dp.is_in_call = (mode != AUDIO_MODE_NORMAL);
 
         AHAL_INFO("BT A2DP Capture Suspended = %s, command received", value);
         ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_CAPTURE_SUSPENDED, (void*)&param_bt_a2dp,
@@ -2045,8 +2085,17 @@ int AudioDevice::SetParameters(const char *kvpairs) {
 
 
 exit:
-    if (parms)
+    /*
+     * Bridge Sony KV (dolby_enable, dsee_hx_state, 360ra_*, playing_pkg_*, ...)
+     * xuong libar-pal - stock: pal_set_param(1003, &parms, 8) truoc destroy.
+     */
+    if (parms) {
+        int32_t sony_ret = pal_set_param(PAL_PARAM_ID_SONY_SET_PARAMETERS,
+                                         (void *)&parms, sizeof(parms));
+        if (sony_ret)
+            AHAL_VERBOSE("Sony SetParameters bridge 1003 ret %d", sony_ret);
         str_parms_destroy(parms);
+    }
 
     AHAL_DBG("exit: %s", kvpairs);
     return 0;
@@ -2154,6 +2203,19 @@ char* AudioDevice::GetParameters(const char *keys) {
         hdr_get_parameters(adev_, query, reply);
 
 exit:
+    /*
+     * Bridge Sony get - stock: pal_get_param(1004, {query, reply}, &size, null)
+     * de PAL dien dolby_enable / is_360sdk_supported / dsee_hx_state / ...
+     */
+    {
+        str_parms *sony_kv[2] = { query, reply };
+        size_t sony_size = 0;
+        int32_t sony_ret = pal_get_param(PAL_PARAM_ID_SONY_GET_PARAMETERS,
+                                         (void **)sony_kv, &sony_size, nullptr);
+        if (sony_ret)
+            AHAL_VERBOSE("Sony GetParameters bridge 1004 ret %d", sony_ret);
+    }
+
     str = str_parms_to_str(reply);
     str_parms_destroy(query);
     str_parms_destroy(reply);

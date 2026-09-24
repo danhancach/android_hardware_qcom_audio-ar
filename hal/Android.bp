@@ -95,6 +95,8 @@ target_board_platform_cc_library_shared {
 
     include_dirs: [
         "system/media/audio_effects/include",
+        "hardware/qcom-caf/sm8550/audio/pal/ipc/HwBinders/pal_ipc_server/inc",
+        "hardware/qcom-caf/sm8550/audio/agm/ipc/HwBinders/agm_ipc_service/inc",
     ],
 
     local_include_dirs: ["inc"],
@@ -119,6 +121,7 @@ target_board_platform_cc_library_shared {
         "libhidlbase",
         "liblog",
         "libprocessgroup",
+        "libtinyalsa",
         "libutils",
     ] + select(soong_config_variable("qtiaudio", "feature_pal_hidl"), {
         "true": [

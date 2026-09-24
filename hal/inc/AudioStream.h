@@ -52,6 +52,8 @@
 #include <map>
 #include <unordered_map>
 
+struct mixer;
+
 #define LOW_LATENCY_PLATFORM_DELAY (13*1000LL)
 #define DEEP_BUFFER_PLATFORM_DELAY (29*1000LL)
 #define SPATIAL_AUDIO_PLATFORM_DELAY (13*1000LL)
@@ -592,6 +594,15 @@ protected:
     struct pal_device* hapticsDevice;
     uint8_t* hapticBuffer;
     size_t hapticsBufSize;
+
+    // pdx237: tinymix Haptics Source=PCM + A2H unmute; data qua PAL (khong BE WRITEI)
+    int hapticAlsaCard_;
+    struct mixer* hapticMixer_;
+    int hapticMixerCard_;
+    bool findCs40HapticAlsaDevice(int* card, int* device);
+    void releaseHapticMixerLocked();
+    struct mixer* getHapticMixerLocked();
+    int setHapticsMixerSourcePcmLocked();
 
     int FillHalFnPtrs();
     friend class AudioDevice;
