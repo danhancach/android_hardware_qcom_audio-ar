@@ -2038,6 +2038,10 @@ int StreamOutPrimary::GetMmapPosition(struct audio_mmap_position *position)
 
 bool StreamOutPrimary::isDeviceAvailable(pal_device_id_t deviceId)
 {
+    // GetBufferSize/GetPalStreamType co the goi som, truoc khi allocate mPalOutDevice
+    if (!mPalOutDevice || mAndroidOutDevices.size() == 0)
+        return false;
+
     for (int i = 0; i < mAndroidOutDevices.size(); i++) {
         if (mPalOutDevice[i].id == deviceId)
             return true;
@@ -4253,6 +4257,11 @@ StreamOutPrimary::~StreamOutPrimary() {
 
 bool StreamInPrimary::isDeviceAvailable(pal_device_id_t deviceId)
 {
+    // GetBufferSize/GetPalStreamType (hotword RECOGNITION) co the goi som,
+    // size > 0 nhung mPalInDevice chua allocate -> SIGSEGV neu khong guard
+    if (!mPalInDevice || mAndroidInDevices.size() == 0)
+        return false;
+
     for (int i = 0; i < mAndroidInDevices.size(); i++) {
         if (mPalInDevice[i].id == deviceId)
             return true;
@@ -5523,19 +5532,28 @@ StreamInPrimary::StreamInPrimary(audio_io_handle_t handle,
         payload->payload_size = sizeof(struct pal_stream_attributes);
         ret = pal_stream_get_param(pal_stream_handle_, PAL_PARAM_ID_STREAM_ATTRIBUTES, &payload);
         if (ret) {
-            AHAL_ERR("Failed to get pal stream attributes, ret = %d", ret);
-            if (payload)
-                free(payload);
-            goto error;
-        }
-        memcpy(&streamAttributes_, payload->payload, payload->payload_size);
+            /* Sony libar-pal: sizeof(pal_stream_attributes) lech vs blob
+             * (payload 216 bi reject). Khong abort ST session — giu config_
+             * tu client (LAB hotword thuong 16kHz/mono/pcm16) de mInitialized. */
+            AHAL_WARN("ST get stream attributes failed ret=%d; keep client config "
+                      "rate=%u ch=%#x fmt=%#x",
+                      ret, config_.sample_rate, config_.channel_mask, config_.format);
+            if (!config_.sample_rate)
+                config_.sample_rate = 16000;
+            if (!config_.channel_mask)
+                config_.channel_mask = AUDIO_CHANNEL_IN_MONO;
+            if (!config_.format)
+                config_.format = AUDIO_FORMAT_PCM_16_BIT;
+        } else {
+            memcpy(&streamAttributes_, payload->payload, payload->payload_size);
 
-        if (streamAttributes_.in_media_config.ch_info.channels == 1)
-            config_.channel_mask = AUDIO_CHANNEL_IN_MONO;
-        else if (streamAttributes_.in_media_config.ch_info.channels == 2)
-            config_.channel_mask = AUDIO_CHANNEL_IN_STEREO;
-        config_.format = AUDIO_FORMAT_PCM_16_BIT;
-        config_.sample_rate = streamAttributes_.in_media_config.sample_rate;
+            if (streamAttributes_.in_media_config.ch_info.channels == 1)
+                config_.channel_mask = AUDIO_CHANNEL_IN_MONO;
+            else if (streamAttributes_.in_media_config.ch_info.channels == 2)
+                config_.channel_mask = AUDIO_CHANNEL_IN_STEREO;
+            config_.format = AUDIO_FORMAT_PCM_16_BIT;
+            config_.sample_rate = streamAttributes_.in_media_config.sample_rate;
+        }
 
         /*
          * reset pal_stream_handle in case standby come before
