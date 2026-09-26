@@ -82,19 +82,20 @@ static bool is_pcm_format(audio_format_t format)
 }
 
 static bool ahalSkipSpeakerSafeCustomKey() {
-    // Mac dinh skip: speaker-safe custom_key + SPEAKER_SAFE de mat loa phu / volume.
-    // Dat false de khoi phuc hanh vi CAF goc.
-    return property_get_bool("vendor.audio.hal.skip_speaker_safe_custom_key", true);
+    // Mac dinh false = stock CAF: SPEAKER_SAFE → custom_key speaker-safe (MBDRC sonification).
+    // Dat true chi khi can kill-switch (G=-inf / 1 loa). Media o SPEAKER (key rong) — khong
+    // dung custom_key nay, tranh update_device_volume_* keo STREAM_MUSIC.
+    return property_get_bool("vendor.audio.hal.skip_speaker_safe_custom_key", false);
 }
 
 static void maybeSetSpeakerSafeCustomKey(pal_device *device) {
-    if (!ahalSkipSpeakerSafeCustomKey()) {
-        strlcpy(device->custom_config.custom_key, "speaker-safe",
-                sizeof(device->custom_config.custom_key));
-        AHAL_INFO("Setting custom key as %s", device->custom_config.custom_key);
+    if (ahalSkipSpeakerSafeCustomKey()) {
+        AHAL_DBG("Skipping speaker-safe custom_key (property kill-switch)");
         return;
     }
-    AHAL_DBG("Skipping speaker-safe custom_key; Sony PAL manages it");
+    strlcpy(device->custom_config.custom_key, "speaker-safe",
+            sizeof(device->custom_config.custom_key));
+    AHAL_INFO("Setting custom key as %s", device->custom_config.custom_key);
 }
 
 static int get_hdr_mode() {
@@ -4194,10 +4195,10 @@ StreamOutPrimary::StreamOutPrimary(
 
     if (usecase_ == USECASE_AUDIO_PLAYBACK_WITH_HAPTICS) {
         AHAL_INFO("Haptics Usecase");
-        // Can bang L/R giong music (patch 0004): deep-buffer + custom_key rong
-        // de SonyDolby::update_device_volume_all bu dung sau DAP EQ bat doi xung.
-        // FAST/low-latency (+ speaker-safe) la path lech; khong dung pregain.
+        // Can bang L/R: ep deep-buffer (tranh FAST/low-latency lech). custom_key speaker-safe
+        // van set khi device SPEAKER_SAFE (stock); SetVolume strip haptic ch giu vol pair L/R.
         // ASP haptic van mo PAL_STREAM_HAPTICS rieng — chi doi stream AUDIO.
+        // Media (SPEAKER, key rong) khong chia path nay → khong doi vol media khi ringtone.
         flags_ = AUDIO_OUTPUT_FLAG_DEEP_BUFFER;
     }
 
