@@ -44,6 +44,32 @@
 #define AUDIO_MODE_CALL_SCREEN 4
 #endif
 
+// Voice TX custom_key theo stock: HAC / handset dual-mic / speaker nn-sm.
+// clear_if_other: VoiceSetDevice xoa key khi khong phai cac nhanh tren; VoiceStart khong can.
+static void ApplyVoiceHandsetCustomKey(struct pal_device *palDevices, bool hac,
+                                       bool clear_if_other) {
+    if (hac && palDevices[1].id == PAL_DEVICE_OUT_HANDSET) {
+        strlcpy(palDevices[0].custom_config.custom_key, "HAC",
+                sizeof(palDevices[0].custom_config.custom_key));
+        strlcpy(palDevices[1].custom_config.custom_key, "HAC",
+                sizeof(palDevices[1].custom_config.custom_key));
+        AHAL_INFO("Setting custom key as %s", palDevices[0].custom_config.custom_key);
+    } else if (palDevices[0].id == PAL_DEVICE_IN_HANDSET_MIC &&
+               palDevices[1].id == PAL_DEVICE_OUT_HANDSET) {
+        // Handset voice: dual-mic Fluence (RM: handset-dmic-endfire), chi TX
+        strlcpy(palDevices[0].custom_config.custom_key, "dual-mic",
+                sizeof(palDevices[0].custom_config.custom_key));
+        AHAL_INFO("Setting custom key as %s", palDevices[0].custom_config.custom_key);
+    } else if (palDevices[0].id == PAL_DEVICE_IN_SPEAKER_MIC) {
+        // Speakerphone: stock set nn-sm (RM: speaker-mic 1ch), khong dual-mic
+        strlcpy(palDevices[0].custom_config.custom_key, "nn-sm",
+                sizeof(palDevices[0].custom_config.custom_key));
+        AHAL_INFO("Setting custom key as %s", palDevices[0].custom_config.custom_key);
+    } else if (clear_if_other) {
+        strlcpy(palDevices[0].custom_config.custom_key, "",
+                sizeof(palDevices[0].custom_config.custom_key));
+    }
+}
 
 int AudioVoice::SetMode(const audio_mode_t mode) {
     int ret = 0;
@@ -371,6 +397,10 @@ int AudioVoice::GetMatchingTxDevices(const std::set<audio_devices_t>& rx_devices
             case AUDIO_DEVICE_OUT_SPEAKER:
                 tx_devices.insert(AUDIO_DEVICE_IN_BACK_MIC);
                 break;
+            case AUDIO_DEVICE_OUT_SPEAKER_SAFE:
+                // Giong SPEAKER: map SAFE -> BACK_MIC de RouteStream khong Invalid Tx/Rx
+                tx_devices.insert(AUDIO_DEVICE_IN_BACK_MIC);
+                break;
             case AUDIO_DEVICE_OUT_WIRED_HEADSET:
                 tx_devices.insert(AUDIO_DEVICE_IN_WIRED_HEADSET);
                 break;
@@ -661,7 +691,8 @@ int AudioVoice::UpdateCalls(voice_session_t *pSession) {
                 break;
 
             default:
-                AHAL_ERR("CALL_INACTIVE cannot be handled in state=%d vsid:%x",
+                // Da INACTIVE (state=1) hoac lap StopCall / multi-VSID - khong phai loi that
+                AHAL_DBG("CALL_INACTIVE ignored in state=%d vsid:%x",
                          session->state.current_, session->vsid);
                 break;
             }
@@ -822,15 +853,7 @@ int AudioVoice::VoiceStart(voice_session_t *session) {
     streamAttributes.out_media_config.bit_width = CODEC_BACKEND_DEFAULT_BIT_WIDTH;
     streamAttributes.out_media_config.aud_fmt_id = PAL_AUDIO_FMT_PCM_S16_LE; // TODO: need to convert this from output format
 
-    /*set custom key for hac mode*/
-    if (session && session->hac && palDevices[1].id ==
-        PAL_DEVICE_OUT_HANDSET) {
-        strlcpy(palDevices[0].custom_config.custom_key, "HAC",
-                    sizeof(palDevices[0].custom_config.custom_key));
-        strlcpy(palDevices[1].custom_config.custom_key, "HAC",
-                    sizeof(palDevices[1].custom_config.custom_key));
-        AHAL_INFO("Setting custom key as %s", palDevices[0].custom_config.custom_key);
-    }
+    ApplyVoiceHandsetCustomKey(palDevices, session->hac, false);
 
     //streamAttributes.in_media_config.ch_info = ch_info;
     ret = pal_stream_open(&streamAttributes,
@@ -1009,6 +1032,17 @@ int AudioVoice::VoiceSetDevice(voice_session_t *session) {
     }
 
     AHAL_DBG("Enter");
+    // RouteStream goi moi VSID khi co call active; session phu khong co handle
+    if (!session->pal_voice_handle) {
+        if (session->state.current_ == CALL_ACTIVE ||
+            session->state.new_ == CALL_ACTIVE) {
+            AHAL_ERR("Voice handle not found (active vsid:%x)", session->vsid);
+        } else {
+            AHAL_DBG("Skip VoiceSetDevice, no handle vsid:%x", session->vsid);
+        }
+        return 0;
+    }
+
     in_ch_info.channels = 1;
     in_ch_info.ch_map[0] = PAL_CHMAP_CHANNEL_FL;
 
@@ -1124,28 +1158,14 @@ int AudioVoice::VoiceSetDevice(voice_session_t *session) {
                 param_payload = nullptr;
             }
     }
-    /*set or remove custom key for hac mode*/
-    if (session && session->hac && palDevices[1].id ==
-        PAL_DEVICE_OUT_HANDSET) {
-        strlcpy(palDevices[0].custom_config.custom_key, "HAC",
-                    sizeof(palDevices[0].custom_config.custom_key));
-        strlcpy(palDevices[1].custom_config.custom_key, "HAC",
-                    sizeof(palDevices[1].custom_config.custom_key));
-            AHAL_INFO("Setting custom key as %s", palDevices[0].custom_config.custom_key);
-    } else {
-        strlcpy(palDevices[0].custom_config.custom_key, "",
-                sizeof(palDevices[0].custom_config.custom_key));
-    }
+    // VoiceSetDevice: dual-mic / nn-sm / HAC; clear_if_other xoa key khi roi cac nhanh do
+    ApplyVoiceHandsetCustomKey(palDevices, session->hac, true);
 
-    if (session && session->pal_voice_handle) {
-        ret = pal_stream_set_device(session->pal_voice_handle, 2, palDevices);
-        if (ret) {
-            AHAL_ERR("Pal Stream Set Device failed %x", ret);
-            ret = -EINVAL;
-            goto exit;
-        }
-    } else {
-        AHAL_ERR("Voice handle not found");
+    ret = pal_stream_set_device(session->pal_voice_handle, 2, palDevices);
+    if (ret) {
+        AHAL_ERR("Pal Stream Set Device failed %x", ret);
+        ret = -EINVAL;
+        goto exit;
     }
 
     /* apply device mute if needed*/
