@@ -137,6 +137,56 @@ static void setup_hdr_usecase(struct pal_device* palInDevice) {
         palInDevice->custom_config.custom_key);
 }
 
+// Sony libar-pal misc_get_camcorder_* can [mStreamAttr+0x1d8]==AUDIO_SOURCE_CAMCORDER.
+// pal_stream_handle_ = Stream*; mStreamAttr* @ Stream+0x48 (blob ~0x1f0).
+// CAF cookie ABI lech vtable → +0x1d8=0 → clear camcorder_landscape. Bu: poke attrs
+// + set sony-*-mic-camcorder-* truoc open / truoc set_device.
+static constexpr size_t kSonyPalMStreamAttrOff = 0x48;
+static constexpr size_t kSonyPalAttrsSourceOff = 0x1d8;
+
+static uint8_t *sony_pal_stream_attrs(pal_stream_handle_t *handle) {
+    if (!handle)
+        return nullptr;
+    return *reinterpret_cast<uint8_t **>(reinterpret_cast<uint8_t *>(handle) +
+                                         kSonyPalMStreamAttrOff);
+}
+
+static uint32_t sony_pal_stream_read_source(pal_stream_handle_t *handle) {
+    uint8_t *attrs = sony_pal_stream_attrs(handle);
+    if (!attrs)
+        return 0;
+    return *reinterpret_cast<uint32_t *>(attrs + kSonyPalAttrsSourceOff);
+}
+
+static void sony_pal_stream_set_audio_source(pal_stream_handle_t *handle,
+                                            audio_source_t source) {
+    uint8_t *attrs = sony_pal_stream_attrs(handle);
+    if (!attrs)
+        return;
+    *reinterpret_cast<uint32_t *>(attrs + kSonyPalAttrsSourceOff) =
+            static_cast<uint32_t>(source);
+    AHAL_DBG("Sony camcorder poke attrs=%p +0x1d8=%u", attrs,
+             static_cast<uint32_t>(source));
+}
+
+static void sony_set_camcorder_custom_key(struct pal_device *dev, uint32_t channels) {
+    const char *key = nullptr;
+    if (!dev)
+        return;
+    if (dev->id == PAL_DEVICE_IN_HANDSET_MIC) {
+        key = (channels == 1) ? "sony-handset-mic-camcorder-mono"
+                              : "sony-handset-mic-camcorder-stereo";
+    } else if (dev->id == PAL_DEVICE_IN_SPEAKER_MIC) {
+        key = (channels == 1) ? "sony-speaker-mic-camcorder-mono"
+                              : "sony-speaker-mic-camcorder-stereo";
+    }
+    if (!key)
+        return;
+    strlcpy(dev->custom_config.custom_key, key,
+            sizeof(dev->custom_config.custom_key));
+    AHAL_INFO("Setting custom key as %s", dev->custom_config.custom_key);
+}
+
 /*
 * Scope based implementation of acquiring/releasing PerfLock.
 */
@@ -4730,6 +4780,7 @@ int StreamInPrimary::RouteStream(const std::set<audio_devices_t>& new_devices, b
                     sizeof(mPalInDevice[i].custom_config.custom_key));
 
             if (source_ == AUDIO_SOURCE_CAMCORDER && adevice->cameraOrientation == CAMERA_DEFAULT) {
+                // Seed landscape (stock); RouteStream set_device se ghi de sony-* ben duoi.
                 strlcpy(mPalInDevice[i].custom_config.custom_key, "camcorder_landscape",
                         sizeof(mPalInDevice[i].custom_config.custom_key));
                 AHAL_INFO("Setting custom key as %s", mPalInDevice[i].custom_config.custom_key);
@@ -4767,8 +4818,15 @@ int StreamInPrimary::RouteStream(const std::set<audio_devices_t>& new_devices, b
             }
         }
 
-        if (pal_stream_handle_ && !skipDeviceSet)
+        if (pal_stream_handle_ && !skipDeviceSet) {
+            if (source_ == AUDIO_SOURCE_CAMCORDER) {
+                uint32_t ch = audio_channel_count_from_in_mask(config_.channel_mask);
+                sony_pal_stream_set_audio_source(pal_stream_handle_, source_);
+                for (int i = 0; i < noPalDevices; i++)
+                    sony_set_camcorder_custom_key(&mPalInDevice[i], ch);
+            }
             ret = pal_stream_set_device(pal_stream_handle_, noPalDevices, mPalInDevice);
+        }
     }
 
 done:
@@ -5023,6 +5081,14 @@ int StreamInPrimary::Open() {
         mPalInDevice->id = PAL_DEVICE_IN_SPEAKER_MIC;
         AHAL_DBG("set PAL_DEVICE_IN_SPEAKER_MIC instead of Handset_mic for VoIP_TX");
     }
+
+    // Camcorder: sony-* truoc open (misc "already used" giu key).
+    if (source_ == AUDIO_SOURCE_CAMCORDER) {
+        uint32_t ch = audio_channel_count_from_in_mask(config_.channel_mask);
+        for (size_t i = 0; i < mAndroidInDevices.size(); i++)
+            sony_set_camcorder_custom_key(&mPalInDevice[i], ch);
+    }
+
     ret = pal_stream_open(&streamAttributes_,
                          mAndroidInDevices.size(),
                          mPalInDevice,
@@ -5036,6 +5102,22 @@ int StreamInPrimary::Open() {
         AHAL_ERR("Pal Stream Open Error (%x)", ret);
         ret = -EINVAL;
         goto exit;
+    }
+
+    // Poke mStreamAttr+0x1d8=5 + re-set_device de SonyMisc enabled=1.
+    if (source_ == AUDIO_SOURCE_CAMCORDER && pal_stream_handle_) {
+        uint32_t ch = audio_channel_count_from_in_mask(config_.channel_mask);
+        sony_pal_stream_set_audio_source(pal_stream_handle_, source_);
+        for (size_t i = 0; i < mAndroidInDevices.size(); i++)
+            sony_set_camcorder_custom_key(&mPalInDevice[i], ch);
+        int set_ret = pal_stream_set_device(pal_stream_handle_,
+                                            mAndroidInDevices.size(),
+                                            mPalInDevice);
+        AHAL_DBG("Sony camcorder re-set_device ret=%d ch=%u key=%s attrs+0x1d8=%u",
+                 set_ret, ch, mPalInDevice[0].custom_config.custom_key,
+                 sony_pal_stream_read_source(pal_stream_handle_));
+        if (set_ret)
+            AHAL_ERR("Sony camcorder re-set_device failed (%d)", set_ret);
     }
 
     // TODO configure this for any audio format
