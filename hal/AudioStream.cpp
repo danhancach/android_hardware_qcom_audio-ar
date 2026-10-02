@@ -43,6 +43,7 @@
 #include <cutils/properties.h>
 #include <inttypes.h>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -185,6 +186,53 @@ static void sony_set_camcorder_custom_key(struct pal_device *dev, uint32_t chann
     strlcpy(dev->custom_config.custom_key, key,
             sizeof(dev->custom_config.custom_key));
     AHAL_INFO("Setting custom key as %s", dev->custom_config.custom_key);
+}
+
+// Stock AHAL: pal_set_param(1007) -> sony_pal_stream_i_add_remove_effect
+// -> zoom_nr/wind_nr_add_remove_audio_effect. Payload 0x18.
+static constexpr uint32_t kSonyPalParamAddRemoveEffect = 1007;
+
+struct sony_pal_param_add_remove_effect {
+    pal_stream_handle_t *stream;
+    effect_handle_t effect;
+    uint8_t enable;
+    uint8_t pad[7];
+};
+static_assert(sizeof(sony_pal_param_add_remove_effect) == 0x18,
+              "Sony add/remove effect payload must be 0x18");
+
+static int sony_pal_add_remove_audio_effect(pal_stream_handle_t *stream,
+                                            effect_handle_t effect,
+                                            bool enable) {
+    if (!stream || !effect)
+        return -EINVAL;
+    sony_pal_param_add_remove_effect payload = {};
+    payload.stream = stream;
+    payload.effect = effect;
+    payload.enable = enable ? 1 : 0;
+    int ret = pal_set_param(kSonyPalParamAddRemoveEffect, &payload,
+                            sizeof(payload));
+    if (ret)
+        AHAL_ERR("Sony add/remove effect pal_set_param(1007) ret=%d enable=%d",
+                 ret, enable);
+    return ret;
+}
+
+static void sony_effects_queued_erase(std::vector<effect_handle_t> *q,
+                                      effect_handle_t effect) {
+    if (!q)
+        return;
+    auto it = std::find(q->begin(), q->end(), effect);
+    if (it != q->end())
+        q->erase(it);
+}
+
+static void sony_effects_queued_add(std::vector<effect_handle_t> *q,
+                                    effect_handle_t effect) {
+    if (!q || !effect)
+        return;
+    if (std::find(q->begin(), q->end(), effect) == q->end())
+        q->push_back(effect);
 }
 
 /*
@@ -4567,6 +4615,23 @@ int StreamInPrimary::addRemoveAudioEffect(const struct audio_stream *stream __un
             }
         }
     }
+
+    // Sony effect-queue (ZNR/Wind NR...): sau nhanh AEC/NS VoIP (goto exit).
+    // Khong dung pal_add_remove_effect CAF; dung pal_set_param(1007).
+    if (pal_stream_handle_) {
+        status = sony_pal_add_remove_audio_effect(pal_stream_handle_, effect,
+                                                  enable);
+        if (!enable)
+            sony_effects_queued_erase(&effects_queued_, effect);
+    } else if (enable) {
+        AHAL_INFO("Add effect <0x%x><%s> into list due to pal_stream_handle_ is NULL",
+                  desc.uuid.timeLow, desc.name);
+        sony_effects_queued_add(&effects_queued_, effect);
+        status = 0;
+    } else {
+        sony_effects_queued_erase(&effects_queued_, effect);
+        status = 0;
+    }
 exit:
     if (status) {
        effects_applied_ = false;
@@ -5118,6 +5183,18 @@ int StreamInPrimary::Open() {
                  sony_pal_stream_read_source(pal_stream_handle_));
         if (set_ret)
             AHAL_ERR("Sony camcorder re-set_device failed (%d)", set_ret);
+    }
+
+    // Flush Sony effect-queue sau open (+ camcorder poke neu co).
+    if (pal_stream_handle_ && !effects_queued_.empty()) {
+        for (effect_handle_t queued : effects_queued_) {
+            AHAL_INFO("Get effect <%p> from list", queued);
+            int flush_ret = sony_pal_add_remove_audio_effect(
+                    pal_stream_handle_, queued, true);
+            if (flush_ret)
+                AHAL_ERR("Flush queued effect failed (%d)", flush_ret);
+        }
+        effects_queued_.clear();
     }
 
     // TODO configure this for any audio format

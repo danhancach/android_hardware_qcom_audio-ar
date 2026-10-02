@@ -71,6 +71,7 @@
  * 1003: SetParameters - payload = dia chi str_parms* (8 byte).
  * 1004: GetParameters - payload = {query, reply} (hai str_parms*).
  * 1005: sau DEVICE_CONNECTION - payload 20 byte (android + pal id + reserved).
+ * 1007: add/remove audio effect - payload 0x18; xu ly o StreamInPrimary (AudioStream.cpp).
  */
 enum : uint32_t {
     PAL_PARAM_ID_SONY_SET_PARAMETERS = 1003,

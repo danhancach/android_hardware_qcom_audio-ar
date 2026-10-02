@@ -40,6 +40,7 @@
 
 #include <set>
 #include <string>
+#include <vector>
 
 #include <cutils/properties.h>
 #include <hardware/audio.h>
@@ -681,6 +682,8 @@ protected:
     bool isECEnabled = false;
     bool isNSEnabled = false;
     bool effects_applied_ = true;
+    // Sony: effect chen khi pal_stream_handle_ NULL, flush sau pal_stream_open.
+    std::vector<effect_handle_t> effects_queued_;
     pal_snd_enc_t palSndEnc{};
 };
 #endif  // ANDROID_HARDWARE_AHAL_ASTREAM_H_
