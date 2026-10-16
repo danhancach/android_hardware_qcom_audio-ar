@@ -3198,6 +3198,33 @@ int StreamOutPrimary::Open() {
         AHAL_DBG("set PAL_DEVICE_OUT_SPEAKER instead of Handset_speaker for VoIP_RX");
     }
 
+    // Alarm/ringtone + BT: AF thuong gom SPEAKER_SAFE+A2DP vao 1 stream.
+    // Sony libar-pal fail (Invalid device id / pal_stream_open -EINVAL) → im tieng.
+    // Ep 1 device SPEAKER + custom_key speaker-safe de loa van keu (BT alarm bo).
+    if (mAndroidOutDevices.size() > 1 && mPalOutDevice && mPalOutDeviceIds) {
+        bool has_a2dp = AudioExtn::audio_devices_cmp(
+                            mAndroidOutDevices, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) ||
+                        AudioExtn::audio_devices_cmp(
+                            mAndroidOutDevices, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES) ||
+                        AudioExtn::audio_devices_cmp(
+                            mAndroidOutDevices, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER);
+        for (size_t i = 0; !has_a2dp && i < mAndroidOutDevices.size(); i++) {
+            if (mPalOutDeviceIds[i] == PAL_DEVICE_OUT_BLUETOOTH_A2DP)
+                has_a2dp = true;
+        }
+        if (has_a2dp) {
+            AHAL_WARN("Open: force single SPEAKER (drop A2DP combo, was %zu devices)",
+                      mAndroidOutDevices.size());
+            mPalOutDeviceIds[0] = PAL_DEVICE_OUT_SPEAKER;
+            mPalOutDevice[0].id = PAL_DEVICE_OUT_SPEAKER;
+            strlcpy(mPalOutDevice[0].custom_config.custom_key, "",
+                    sizeof(mPalOutDevice[0].custom_config.custom_key));
+            maybeSetSpeakerSafeCustomKey(&mPalOutDevice[0]);
+            mAndroidOutDevices.clear();
+            mAndroidOutDevices.insert(AUDIO_DEVICE_OUT_SPEAKER_SAFE);
+        }
+    }
+
     ret = pal_stream_open(&streamAttributes_,
                           mAndroidOutDevices.size(),
                           mPalOutDevice,
