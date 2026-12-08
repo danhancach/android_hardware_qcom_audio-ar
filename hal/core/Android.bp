@@ -1,0 +1,178 @@
+cc_library_shared {
+    name: "libaudiocorehal.qti",
+    defaults: [
+        "latest_android_hardware_audio_core_ndk_shared",
+        "latest_android_hardware_audio_core_sounddose_ndk_shared",
+        "latest_android_hardware_audio_effect_ndk_shared",
+        "latest_android_media_audio_common_types_ndk_shared",
+    ],
+    relative_install_path: "hw",
+    vendor: true,
+
+    vintf_fragments: select(soong_config_variable("ANDROID", "target_board_platform"), {
+        "parrot": ["configs/parrot/manifest_audio_qti_services.xml"],
+        "taro": ["configs/parrot/manifest_audio_qti_services.xml"],
+        default: [],
+    }),
+
+    cflags: [
+        "-DBACKEND_NDK",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wthread-safety",
+    ],
+
+    srcs: [
+        "CoreService.cpp",
+        "Bluetooth.cpp",
+        "Module.cpp",
+        "ModulePrimary.cpp",
+        "ModuleStub.cpp",
+        "SoundDose.cpp",
+        "StreamWorker.cpp",
+        "Stream.cpp",
+        "StreamStub.cpp",
+        "Telephony.cpp",
+        "StreamInPrimary.cpp",
+        "StreamOutPrimary.cpp",
+        "HalOffloadEffects.cpp",
+    ],
+
+    local_include_dirs: ["include"],
+
+    header_libs: [
+        "libarpal_headers",
+        "libaudio_system_headers",
+        "libaudioclient_headers",
+        "libaudioeffects",
+        "liberror_headers",
+        "libmedia_helper_headers",
+        "libxsdc-utils",
+    ],
+
+    shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "libar-pal",
+        "libaudioplatformconverter.qti",
+        "libaudioserviceexampleimpl",
+        "libaudioutils",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libdl",
+        "libfmq",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libmedia_helper",
+        "libmediautils_vendor",
+        "libmemunreachable",
+        "libstagefright_foundation",
+        "libutils",
+        "libxml2",
+        "qti-audio-types-aidl-V1-ndk",
+    ],
+
+    static_libs: [
+        "libaudio_module_config.qti",
+        "libaudiocore.extension",
+        "libaudiohalutils.qti",
+    ],
+
+    whole_static_libs: ["libaudioplatform.qti"],
+}
+
+cc_library_static {
+    name: "libaudiocore.extension",
+    defaults: [
+        "latest_android_hardware_audio_core_ndk_shared",
+        "latest_android_media_audio_common_types_ndk_shared",
+    ],
+    vendor: true,
+
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wthread-safety",
+    ],
+
+    srcs: ["extensions/AudioExtension.cpp"],
+
+    export_include_dirs: ["extensions/include"],
+
+    local_include_dirs: [
+        "extensions/include",
+        "platform/include",
+        "utils/include",
+    ],
+
+    header_libs: [
+        "libarpal_headers",
+        "libaudioclient_headers",
+        "libexpectedutils_headers",
+        "libmedia_helper_headers",
+    ],
+
+    shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "libar-pal",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libfmq",
+        "liblog",
+        "libmedia_helper",
+        "libstagefright_foundation",
+        "libutils",
+        "libxml2",
+        "qti-audio-types-aidl-V1-ndk",
+    ],
+}
+
+cc_library_static {
+    name: "libaudioplatform.qti",
+    defaults: [
+        "latest_android_hardware_audio_core_ndk_shared",
+        "latest_android_media_audio_common_types_ndk_shared",
+    ],
+    owner: "qti",
+    vendor: true,
+
+    srcs: [
+        "platform/AudioUsecase.cpp",
+        "platform/Platform.cpp",
+        "platform/PlatformUtils.cpp",
+    ],
+
+    export_include_dirs: ["platform/include"],
+
+    include_dirs: [
+        "system/media/audio/include",
+        "hardware/libhardware/include",
+    ],
+
+    local_include_dirs: [
+        "platform/include",
+        "extensions/include",
+    ],
+
+    header_libs: [
+        "libarpal_headers",
+    ],
+
+    shared_libs: [
+        "libar-pal",
+        "libaudioplatformconverter.qti",
+        "libbase",
+        "libbinder_ndk",
+        "libstagefright_foundation",
+        "qti-audio-types-aidl-V1-ndk",
+    ],
+
+    static_libs: ["libaudiohalutils.qti"],
+
+    whole_static_libs: ["libaudio_microphoneinfo_parser"],
+}
