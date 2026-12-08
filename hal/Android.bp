@@ -105,6 +105,7 @@ target_board_platform_cc_library_shared {
         "libar-pal",
         "libaudioutils",
         "libbase",
+        "libbinder_ndk",
         "libcutils",
         "libdl",
         "libexpat",

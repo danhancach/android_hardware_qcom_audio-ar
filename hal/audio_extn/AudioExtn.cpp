@@ -33,6 +33,7 @@
 
 #define LOG_TAG "AHAL: AudioExtn"
 #include <dlfcn.h>
+#include <android/binder_process.h>
 #include <unistd.h>
 #include "AudioExtn.h"
 #include "AudioDevice.h"
@@ -788,6 +789,33 @@ int AudioExtn::audio_extn_hidl_init() {
     if (sServicesRegistered) {
         AHAL_DBG("HIDLs are already registered");
         return 0;
+    }
+
+    /* dang ky AGM AIDL service trong chinh process HAL (thay AGMIPC HIDL da go) */
+    {
+        static bool agmAidlRegistered = false;
+        if (!agmAidlRegistered) {
+            void *agmHandle = dlopen("libagmipcservice.so", RTLD_NOW);
+            if (agmHandle == nullptr) {
+                AHAL_ERR("dlopen libagmipcservice.so failed: %s", dlerror());
+            } else {
+                typedef int32_t (*RegisterServiceFn)();
+                RegisterServiceFn registerService =
+                        (RegisterServiceFn)dlsym(agmHandle, "registerService");
+                if (registerService == nullptr) {
+                    AHAL_ERR("dlsym registerService failed: %s", dlerror());
+                } else {
+                    ABinderProcess_startThreadPool();
+                    int32_t status = registerService();
+                    if (status != 0) {
+                        AHAL_ERR("register AGM AIDL service failed status=(%d)", status);
+                    } else {
+                        AHAL_DBG("successfully registered AGM AIDL service");
+                    }
+                    agmAidlRegistered = (status == 0);
+                }
+            }
+        }
     }
 
 #ifdef PAL_HIDL_ENABLED
