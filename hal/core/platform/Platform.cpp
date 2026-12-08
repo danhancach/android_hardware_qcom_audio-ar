@@ -23,8 +23,7 @@
 #include <extensions/AudioExtension.h>
 #include <unistd.h>
 #define LC3_SWB_CODEC_CONFIG_INDEX 4
-#define LC3_BROADCAST_TRANSIT_MODE 1
-#define LC3_HFP_TRANSIT_MODE 3
+/* Backend kalama khong co btsco_lc3_cfg::mode */
 
 using ::aidl::android::media::audio::common::AudioChannelLayout;
 using ::aidl::android::media::audio::common::AudioDevice;
@@ -1035,7 +1034,6 @@ bool Platform::setBluetoothParameters(const char* kvpairs) {
             param_bt_sco_swb.lc3_cfg.rxconfig_index = LC3_SWB_CODEC_CONFIG_INDEX;
             param_bt_sco_swb.lc3_cfg.txconfig_index = LC3_SWB_CODEC_CONFIG_INDEX;
             param_bt_sco_swb.lc3_cfg.api_version = 21;
-            param_bt_sco_swb.lc3_cfg.mode = LC3_HFP_TRANSIT_MODE;
             strlcpy(param_bt_sco_swb.lc3_cfg.streamMap, streamMap, PAL_LC3_MAX_STRING_LEN);
             strlcpy(param_bt_sco_swb.lc3_cfg.vendor, vendor, PAL_LC3_MAX_STRING_LEN);
 
@@ -1104,7 +1102,6 @@ bool Platform::setBluetoothParameters(const char* kvpairs) {
         param_bt_sco.lc3_cfg.rxconfig_index = btsco_lc3_cfg.rxconfig_index;
         param_bt_sco.lc3_cfg.txconfig_index = btsco_lc3_cfg.txconfig_index;
         param_bt_sco.lc3_cfg.api_version = btsco_lc3_cfg.api_version;
-        param_bt_sco.lc3_cfg.mode = LC3_BROADCAST_TRANSIT_MODE;
         strlcpy(param_bt_sco.lc3_cfg.streamMap, btsco_lc3_cfg.streamMap, PAL_LC3_MAX_STRING_LEN);
         strlcpy(param_bt_sco.lc3_cfg.vendor, btsco_lc3_cfg.vendor, PAL_LC3_MAX_STRING_LEN);
 
@@ -1190,7 +1187,8 @@ bool Platform::isSoundCardUp() const noexcept {
 }
 
 bool Platform::isSoundCardDown() const noexcept {
-    if (mSndCardStatus == CARD_STATUS_OFFLINE || mSndCardStatus == CARD_STATUS_STANDBY) {
+    /* Backend kalama khong co CARD_STATUS_STANDBY */
+    if (mSndCardStatus == CARD_STATUS_OFFLINE) {
         return true;
     }
     return false;
