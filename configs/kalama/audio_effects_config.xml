@@ -4,7 +4,8 @@ Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
 SPDX-License-Identifier: BSD-3-Clause-Clear
 -->
 <audio_effects_conf version="2.0" xmlns="http://schemas.android.com/audio/audio_effects_conf/v2_0">
-    <!-- Cau hinh toi thieu chi giu cac lib AIDL cua AOSP; lib QTI/Sony HAL2 se port sau -->
+    <!-- Cau hinh toi thieu gom cac lib AIDL cua AOSP va DSEE blob tu 1VII -->
+    <!-- wsr-debt: ceiling=DSEE dung blob libdseeaidl.so + stub NDK V2/V3 (effect-V2, common.types-V3, common-V3) push tay tu 1VII qua overlay; upgrade=them prebuilt vao vendor/sony/sm8550-common va package trong vendorimage sach -->
     <libraries>
         <library name="bundle" path="libbundleaidl.so"/>
         <library name="reverb" path="libreverbaidl.so"/>
@@ -12,6 +13,7 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
         <library name="loudness_enhancer" path="libloudnessenhanceraidl.so"/>
         <library name="dynamics_processing" path="libdynamicsprocessingaidl.so"/>
         <library name="visualizer_sw" path="libvisualizeraidl.so"/>
+        <library name="dsee" path="libdseeaidl.so"/>
     </libraries>
 
     <effects>
@@ -27,5 +29,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
         <effect name="downmix" library="downmix" uuid="93f04452-e4fe-41cc-91f9-e475b6d1d69f"/>
         <effect name="loudness_enhancer" library="loudness_enhancer" uuid="fa415329-2034-4bea-b5dc-5b381c8d1e2c"/>
         <effect name="dynamics_processing" library="dynamics_processing" uuid="e0e6539b-1781-7261-676f-6d7573696340"/>
+        <effect name="dsee" library="dsee" uuid="0ca9dd34-7a41-11ee-b962-0242ac120002" type="0ca9dd34-7a41-11ee-b962-0242ac120002"/>
     </effects>
 </audio_effects_conf>
