@@ -719,77 +719,8 @@ ndk::ScopedAStatus CompressPlayback::setVendorParameters(
             mPalSndDec.wma_dec.encodeopt2 = value.value();
             isCompressMetadataAvail = true;
         }
-    } else if (mCompressFormat.encoding == ::android::MEDIA_MIMETYPE_AUDIO_OPUS) {
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kBitStreamFormat); value) {
-            mPalSndDec.opus_dec.bitstream_format = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kPayloadType); value) {
-            mPalSndDec.opus_dec.payload_type = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kVersion); value) {
-            mPalSndDec.opus_dec.version = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kNumChannels); value) {
-            mPalSndDec.opus_dec.num_channels = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kPreSkip); value) {
-            mPalSndDec.opus_dec.pre_skip = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kOutputGain); value) {
-            mPalSndDec.opus_dec.output_gain = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kMappingFamily); value) {
-            mPalSndDec.opus_dec.mapping_family = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kStreamCount); value) {
-            mPalSndDec.opus_dec.stream_count = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kCoupledCount); value) {
-            mPalSndDec.opus_dec.coupled_count = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap0); value) {
-            mPalSndDec.opus_dec.channel_map[0] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap1); value) {
-            mPalSndDec.opus_dec.channel_map[1] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap2); value) {
-            mPalSndDec.opus_dec.channel_map[2] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap3); value) {
-            mPalSndDec.opus_dec.channel_map[3] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap4); value) {
-            mPalSndDec.opus_dec.channel_map[4] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap5); value) {
-            mPalSndDec.opus_dec.channel_map[5] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap6); value) {
-            mPalSndDec.opus_dec.channel_map[6] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        if (auto value = getIntValueFromVString(in_parameters, Opus::kChannelMap7); value) {
-            mPalSndDec.opus_dec.channel_map[7] = value.value();
-            isCompressMetadataAvail = true;
-        }
-        mPalSndDec.opus_dec.sample_rate = mSampleRate;
     }
+    /* Backend kalama khong co opus_dec trong pal_snd_dec_t */
     if(mCompressPlaybackHandle == nullptr){
         return ndk::ScopedAStatus::ok();
     }
@@ -1160,12 +1091,7 @@ int64_t CompressCapture::getPositionInFrames() {
 }
 
 bool CompressCapture::configureCodecInfo(){
-    /* check for global cut-off frequency*/
-    if (mPalSndEnc.aac_enc.global_cutoff_freq <= 0 /* not configured*/) {
-        const std::string kAACCutOffFrequencyProp{"vendor.audio.compress_capture.aac.cut_off_freq"};
-        mPalSndEnc.aac_enc.global_cutoff_freq =
-                ::android::base::GetIntProperty<int32_t>(kAACCutOffFrequencyProp, 0);
-    }
+    /* Backend kalama khong co global_cutoff_freq trong pal_snd_enc_aac */
 
     auto dataPtr = std::make_unique<uint8_t[]>(sizeof(pal_param_payload) + sizeof(pal_snd_enc_t));
     auto palParamPayload = reinterpret_cast<pal_param_payload*>(dataPtr.get());
@@ -1202,12 +1128,6 @@ ndk::ScopedAStatus CompressCapture::setVendorParameters(
                     requested < min ? min : (requested > max ? max : requested);
             mCompressHandle != nullptr ? (void)setAACDSPBitRate() : (void)0;
         }
-        if (auto value = getIntValueFromVString(in_parameters, Aac::kDSPAacGlobalCutoffFrequency);
-            value) {
-            if (mCompressFormat.encoding == ::android::MEDIA_MIMETYPE_AUDIO_AAC_LC) {
-                mPalSndEnc.aac_enc.global_cutoff_freq = value.value();
-            }
-        }
     }
     return ndk::ScopedAStatus::ok();
 }
@@ -1219,9 +1139,6 @@ ndk::ScopedAStatus CompressCapture::getVendorParameters(
         if (id == Aac::kDSPAacBitRate) {
             result.emplace_back(
                     makeVendorParameter(id, std::to_string(mPalSndEnc.aac_enc.aac_bit_rate)));
-        } else if (id == Aac::kDSPAacGlobalCutoffFrequency) {
-            result.emplace_back(makeVendorParameter(
-                    id, std::to_string(mPalSndEnc.aac_enc.global_cutoff_freq)));
         }
     }
     *_aidl_return = result;
