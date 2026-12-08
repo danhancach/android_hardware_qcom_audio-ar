@@ -10,9 +10,6 @@ ifneq ($(TARGET_AUDIO_QMAA_ENABLED),true)
 
 #AGM
 AUDIO_AGM := libagmclient
-AUDIO_AGM += vendor.qti.hardware.AGMIPC@1.0-impl
-#not needed for kalama products
-#AUDIO_AGM += vendor.qti.hardware.AGMIPC@1.0-service
 AUDIO_AGM += libagm
 AUDIO_AGM += agmplay
 AUDIO_AGM += agmcap
@@ -25,10 +22,6 @@ AUDIO_AGM += agmcompresscap
 AUDIO_AGM += agmvoiceui
 AUDIO_AGM += agmhostless
 AUDIO_AGM += stt_meta_extract
-
-#PAL Service
-AUDIO_PAL += libpalclient
-AUDIO_PAL += vendor.qti.hardware.pal@1.0-impl
 
 #PAL Module
 AUDIO_PAL := libar-pal

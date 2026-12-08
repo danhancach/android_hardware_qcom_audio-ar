@@ -63,13 +63,7 @@ target_board_platform_cc_library_shared {
         "-Wno-unused-local-typedef",
         "-Wno-unused-parameter",
         "-Wno-unused-variable",
-    ] + select(soong_config_variable("qtiaudio", "feature_pal_hidl"), {
-        "true": ["-DPAL_HIDL_ENABLED"],
-        default: [],
-    }) + select(soong_config_variable("qtiaudio", "feature_agm_hidl"), {
-        "true": ["-DAGM_HIDL_ENABLED"],
-        default: [],
-    }) + select(soong_config_variable("qtiaudio", "feature_gef_support"), {
+    ] + select(soong_config_variable("qtiaudio", "feature_gef_support"), {
         "true": ["-DAUDIO_GENERIC_EFFECT_FRAMEWORK_ENABLED"],
         default: [],
     }) + select(soong_config_variable("qtiaudio", "feature_instance_id"), {
@@ -95,15 +89,12 @@ target_board_platform_cc_library_shared {
 
     include_dirs: [
         "system/media/audio_effects/include",
-        "hardware/qcom-caf/sm8550/audio/pal/ipc/HwBinders/pal_ipc_server/inc",
-        "hardware/qcom-caf/sm8550/audio/agm/ipc/HwBinders/agm_ipc_service/inc",
     ],
 
     local_include_dirs: ["inc"],
 
     header_libs: [
         "libagm_headers",
-        "libagmclient_headers",
         "libarpal_headers",
         "libaudio_extn_headers",
         "libaudio_system_headers",
@@ -123,18 +114,5 @@ target_board_platform_cc_library_shared {
         "libprocessgroup",
         "libtinyalsa",
         "libutils",
-    ] + select(soong_config_variable("qtiaudio", "feature_pal_hidl"), {
-        "true": [
-            "vendor.qti.hardware.pal@1.0-impl",
-            "vendor.qti.hardware.pal@1.0",
-        ],
-        default: [],
-    }) + select(soong_config_variable("qtiaudio", "feature_agm_hidl"), {
-        "true": [
-            "vendor.qti.hardware.AGMIPC@1.0-impl",
-            "vendor.qti.hardware.AGMIPC@1.0",
-            "libagm",
-        ],
-        default: [],
-    }),
+    ],
 }
