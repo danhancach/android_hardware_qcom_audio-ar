@@ -32,6 +32,8 @@
  */
 
 #define LOG_TAG "AHAL: AudioExtn"
+#include <cstdio>
+#include <cstring>
 #include <dlfcn.h>
 #include <android/binder_process.h>
 #include <unistd.h>
@@ -784,6 +786,50 @@ int AudioExtn::karaoke_close(){
 
 // START: PAL HIDL =================================================
 
+/* chi process AIDL audio hal (audiohalservice.qti) duoc dang ky AGM/PAL AIDL service.
+ * Process HIDL android.hardware.audio.service chi la client; neu dang ky tai day se
+ * tranh chap ACDB/GSL voi process AIDL va abort (free pointer rac trong acdb_deinit).
+ */
+static bool is_qti_aidl_audio_hal_process() {
+    char cmdline[256] = {0};
+    FILE *fp = fopen("/proc/self/cmdline", "r");
+    if (fp == nullptr) {
+        return false;
+    }
+    size_t len = fread(cmdline, 1, sizeof(cmdline) - 1, fp);
+    fclose(fp);
+    if (len == 0) {
+        return false;
+    }
+    return strstr(cmdline, "audiohalservice.qti") != nullptr;
+}
+
+/* dang ky mot AIDL service tu thu vien ipc cua QTI (AGM/PAL) */
+static bool register_qti_aidl_service(const char *lib_name, const char *svc_name) {
+    void *handle = dlopen(lib_name, RTLD_NOW);
+    if (handle == nullptr) {
+        AHAL_ERR("dlopen %s failed: %s", lib_name, dlerror());
+        return false;
+    }
+
+    typedef int32_t (*RegisterServiceFn)();
+    RegisterServiceFn registerService = (RegisterServiceFn)dlsym(handle, "registerService");
+    if (registerService == nullptr) {
+        AHAL_ERR("dlsym registerService in %s failed: %s", lib_name, dlerror());
+        return false;
+    }
+
+    ABinderProcess_startThreadPool();
+    int32_t status = registerService();
+    if (status != 0) {
+        AHAL_ERR("register %s AIDL service failed status=(%d)", svc_name, status);
+        return false;
+    }
+
+    AHAL_DBG("successfully registered %s AIDL service", svc_name);
+    return true;
+}
+
 int AudioExtn::audio_extn_hidl_init() {
     std::lock_guard<std::mutex> lock(AudioExtn::sLock);
     if (sServicesRegistered) {
@@ -791,30 +837,21 @@ int AudioExtn::audio_extn_hidl_init() {
         return 0;
     }
 
-    /* dang ky AGM AIDL service trong chinh process HAL (thay AGMIPC HIDL da go) */
+    if (!is_qti_aidl_audio_hal_process()) {
+        AHAL_DBG("not AIDL audio hal process, skip QTI AIDL service registration");
+        return 0;
+    }
+
+    /* dang ky AGM + PAL AIDL service trong chinh process HAL (thay HIDL da go) */
     {
         static bool agmAidlRegistered = false;
+        static bool palAidlRegistered = false;
+
         if (!agmAidlRegistered) {
-            void *agmHandle = dlopen("libagmipcservice.so", RTLD_NOW);
-            if (agmHandle == nullptr) {
-                AHAL_ERR("dlopen libagmipcservice.so failed: %s", dlerror());
-            } else {
-                typedef int32_t (*RegisterServiceFn)();
-                RegisterServiceFn registerService =
-                        (RegisterServiceFn)dlsym(agmHandle, "registerService");
-                if (registerService == nullptr) {
-                    AHAL_ERR("dlsym registerService failed: %s", dlerror());
-                } else {
-                    ABinderProcess_startThreadPool();
-                    int32_t status = registerService();
-                    if (status != 0) {
-                        AHAL_ERR("register AGM AIDL service failed status=(%d)", status);
-                    } else {
-                        AHAL_DBG("successfully registered AGM AIDL service");
-                    }
-                    agmAidlRegistered = (status == 0);
-                }
-            }
+            agmAidlRegistered = register_qti_aidl_service("libagmipcservice.so", "AGM");
+        }
+        if (!palAidlRegistered) {
+            palAidlRegistered = register_qti_aidl_service("libpalipcservice.so", "PAL");
         }
     }
 
