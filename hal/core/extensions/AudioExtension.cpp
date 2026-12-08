@@ -359,11 +359,12 @@ HfpExtension::HfpExtension() : AudioExtensionBase(kHfpLibrary, isExtensionEnable
             !(hfp_is_active = (hfp_is_active_t)dlsym(mHandle, "hfp_is_active")) ||
             !(hfp_set_mic_mute = (hfp_set_mic_mute_t)dlsym(mHandle, "hfp_set_mic_mute")) ||
             !(hfp_set_mic_mute2 = (hfp_set_mic_mute2_t)dlsym(mHandle, "hfp_set_mic_mute2")) ||
-            !(hfp_set_parameters = (hfp_set_parameters_t)dlsym(mHandle, "hfp_set_parameters")) ||
-            !(hfp_set_device = (hfp_set_device_t)dlsym(mHandle, "hfp_set_device"))) {
+            !(hfp_set_parameters = (hfp_set_parameters_t)dlsym(mHandle, "hfp_set_parameters"))) {
             LOG(ERROR) << __func__ << " dlsym failed";
             goto feature_disabled;
         }
+        // Kalama libhfp_pal.so khong export hfp_set_device, cho phep tuy chon
+        hfp_set_device = (hfp_set_device_t)dlsym(mHandle, "hfp_set_device");
         LOG(DEBUG) << __func__ << "---- Feature HFP is Enabled ----";
         return;
     }
@@ -380,6 +381,7 @@ feature_disabled:
     hfp_set_mic_mute = NULL;
     hfp_set_mic_mute2 = NULL;
     hfp_set_parameters = NULL;
+    hfp_set_device = NULL;
 }
 
 FmExtension::~FmExtension() {}
@@ -397,12 +399,15 @@ FmExtension::FmExtension() : AudioExtensionBase(kFmLibrary) {
     LOG(INFO) << __func__ << " Enter";
     if (mHandle != nullptr) {
         fm_set_params = (set_parameters_t)dlsym(mHandle, "fm_set_parameters");
-        fm_running_status = (fm_running_status_t)dlsym(mHandle, "fm_get_running_status");
-        if (!fm_set_params || !fm_running_status) {
+        if (!fm_set_params) {
             LOG(ERROR) << "error " << dlerror();
             dlclose(mHandle);
+            mHandle = NULL;
             fm_set_params = NULL;
             fm_running_status = NULL;
+        } else {
+            // Kalama libfmpal.so khong export fm_get_running_status, cho phep tuy chon
+            fm_running_status = (fm_running_status_t)dlsym(mHandle, "fm_get_running_status");
         }
     } else {
         fm_set_params = NULL;
