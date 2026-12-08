@@ -974,7 +974,7 @@ void StreamOutPrimary::configure() {
                                                 isIPDevice);
         if (countProxyDevices > 0) {
             attr->type = PAL_STREAM_PROXY;
-            attr->info.opt_stream_info.rx_proxy_type = PAL_STREAM_PROXY_RX_WFD;
+            /* Backend kalama khong co opt_stream_info.rx_proxy_type */
             LOG(INFO) << __func__ << mLogPrefix << ": proxy playback on IPV4";
         }
     } else if (mTag == Usecase::COMPRESS_OFFLOAD_PLAYBACK) {
@@ -991,7 +991,7 @@ void StreamOutPrimary::configure() {
         attr->type = PAL_STREAM_ULTRA_LOW_LATENCY;
     } else if (mTag == Usecase::IN_CALL_MUSIC) {
         attr->type = PAL_STREAM_VOICE_CALL_MUSIC;
-        attr->info.incall_music_info.local_playback = mPlatform.getInCallMusicState();
+        /* Backend kalama khong co incall_music_info trong pal_stream_info_t */
     } else if (mTag == Usecase::HAPTICS_PLAYBACK) {
         attr->type = PAL_STREAM_LOW_LATENCY;
         channelLayout = AudioChannelLayout::make<AudioChannelLayout::Tag::layoutMask>
