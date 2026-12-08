@@ -351,15 +351,24 @@ HfpExtension::HfpExtension() : AudioExtensionBase(kHfpLibrary, isExtensionEnable
     if (mHandle != nullptr) {
         if (!(hfp_init = (hfp_init_t)dlsym(mHandle, "hfp_init")) ||
             !(hfp_is_active = (hfp_is_active_t)dlsym(mHandle, "hfp_is_active")) ||
-            !(hfp_set_mic_mute = (hfp_set_mic_mute_t)dlsym(mHandle, "hfp_set_mic_mute")) ||
-            !(hfp_set_mic_mute2 = (hfp_set_mic_mute2_t)dlsym(mHandle, "hfp_set_mic_mute2")) ||
-            !(hfp_set_parameters = (hfp_set_parameters_t)dlsym(mHandle, "hfp_set_parameters"))) {
+            !(hfp_set_mic_mute = (hfp_set_mic_mute_t)dlsym(mHandle, "hfp_set_mic_mute"))) {
             LOG(ERROR) << __func__ << " dlsym failed";
             goto feature_disabled;
         }
         // Kalama libhfp_pal.so khong export hfp_set_device, cho phep tuy chon
         hfp_set_device = (hfp_set_device_t)dlsym(mHandle, "hfp_set_device");
-        LOG(DEBUG) << __func__ << "---- Feature HFP is Enabled ----";
+        /*
+         * wsr-debt: ceiling=libhfp_pal.so (blob Sony A15) dinh nghia
+         * hfp_set_parameters(shared_ptr<AudioDevice>, str_parms*) va
+         * hfp_set_mic_mute2(shared_ptr<AudioDevice>, bool) theo ABI HIDL,
+         * trong khi lop AIDL core khai bao (bool, str_parms*) va (bool).
+         * Goi sai se lech thanh ghi va crash, nen tam khong dlsym.
+         * upgrade=port HFP sang AIDL (truyen adev qua pal_device) hoac goi
+         * thang pal_set_param, roi bat lai hai con tro nay.
+         */
+        hfp_set_parameters = NULL;
+        hfp_set_mic_mute2 = NULL;
+        LOG(DEBUG) << __func__ << "---- Feature HFP is Enabled (ABI-safe subset) ----";
         return;
     }
 
@@ -392,17 +401,15 @@ void FmExtension::audio_extn_fm_set_parameters(struct str_parms *params) {
 FmExtension::FmExtension() : AudioExtensionBase(kFmLibrary) {
     LOG(INFO) << __func__ << " Enter";
     if (mHandle != nullptr) {
-        fm_set_params = (set_parameters_t)dlsym(mHandle, "fm_set_parameters");
-        if (!fm_set_params) {
-            LOG(ERROR) << "error " << dlerror();
-            dlclose(mHandle);
-            mHandle = NULL;
-            fm_set_params = NULL;
-            fm_running_status = NULL;
-        } else {
-            // Kalama libfmpal.so khong export fm_get_running_status, cho phep tuy chon
-            fm_running_status = (fm_running_status_t)dlsym(mHandle, "fm_get_running_status");
-        }
+        /*
+         * wsr-debt: ceiling=libfmpal.so (blob Sony A15) dinh nghia
+         * fm_set_parameters(shared_ptr<AudioDevice>, str_parms*) theo ABI HIDL,
+         * lop AIDL core khai bao (str_parms*) nen goi se crash.
+         * upgrade=port FM sang AIDL hoac goi thang pal_set_param.
+         */
+        fm_set_params = NULL;
+        // Kalama libfmpal.so khong export fm_get_running_status, cho phep tuy chon
+        fm_running_status = (fm_running_status_t)dlsym(mHandle, "fm_get_running_status");
     } else {
         fm_set_params = NULL;
         fm_running_status = NULL;

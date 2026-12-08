@@ -66,6 +66,13 @@ using ::aidl::android::hardware::audio::core::IBluetoothLe;
 
 using ::android::base::EqualsIgnoreCase;
 
+namespace {
+enum : uint32_t {
+    kSonyParamSetParameters = 1003,
+    kSonyParamGetParameters = 1004,
+};
+}  // namespace
+
 namespace qti::audio::core {
 
 std::vector<std::weak_ptr<::qti::audio::core::StreamOut>> ModulePrimary::mStreamsOut;
@@ -457,6 +464,19 @@ ndk::ScopedAStatus ModulePrimary::setVendorParameters(
             mPlatform.setVendorParameters(in_parameters, in_async);
         }
     }
+    // Sony: day KV xuong libar-pal qua param 1003 (giong HAL HIDL cu)
+    {
+        std::string sonyKv = getkvPairsForVendorParameter(in_parameters);
+        if (!sonyKv.empty()) {
+            struct str_parms* sonyParms = str_parms_create_str(sonyKv.c_str());
+            if (sonyParms) {
+                int32_t sonyRet = pal_set_param(kSonyParamSetParameters,
+                                                (void*)&sonyParms, sizeof(sonyParms));
+                if (sonyRet) LOG(VERBOSE) << __func__ << ": sony bridge 1003 ret " << sonyRet;
+                str_parms_destroy(sonyParms);
+            }
+        }
+    }
     processSetVendorParameters(in_parameters);
     return ndk::ScopedAStatus::ok();
 }
@@ -762,6 +782,38 @@ ndk::ScopedAStatus ModulePrimary::getVendorParameters(
 
     auto results = processGetVendorParameters(in_ids);
     std::move(results.begin(), results.end(), std::back_inserter(*_aidl_return));
+
+    // Sony: hoi libar-pal (1004) cho cac key con thieu va dien gia tri de khop so luong
+    if (_aidl_return->size() < in_ids.size()) {
+        struct str_parms* query = str_parms_create();
+        struct str_parms* reply = str_parms_create();
+        std::vector<std::string> pendingIds;
+        for (const auto& id : in_ids) {
+            bool answered = false;
+            for (const auto& r : *_aidl_return) {
+                if (r.id == id) {
+                    answered = true;
+                    break;
+                }
+            }
+            if (!answered) pendingIds.push_back(id);
+        }
+        if (query && reply && !pendingIds.empty()) {
+            for (const auto& id : pendingIds) str_parms_add_str(query, id.c_str(), "");
+            str_parms* sonyKv[2] = {query, reply};
+            size_t sonySize = 0;
+            int32_t sonyRet = pal_get_param(kSonyParamGetParameters,
+                                            (void**)sonyKv, &sonySize, nullptr);
+            if (sonyRet) LOG(VERBOSE) << __func__ << ": sony bridge 1004 ret " << sonyRet;
+        }
+        for (const auto& id : pendingIds) {
+            char value[256] = {0};
+            if (reply) str_parms_get_str(reply, id.c_str(), value, sizeof(value));
+            _aidl_return->push_back(makeVendorParameter(id, std::string(value)));
+        }
+        if (query) str_parms_destroy(query);
+        if (reply) str_parms_destroy(reply);
+    }
 
     if (_aidl_return->size() != in_ids.size()) {
         LOG(ERROR) << __func__ << ": handled parameters " << _aidl_return->size()
