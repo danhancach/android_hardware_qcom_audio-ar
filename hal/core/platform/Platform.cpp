@@ -881,8 +881,7 @@ bool Platform::setBluetoothParameters(const char* kvpairs) {
     }
     ret = str_parms_get_str(parms, "A2dpSuspended", value, sizeof(value));
     if (ret >= 0) {
-        pal_param_bta2dp_t param_bt_a2dp;
-        param_bt_a2dp.is_suspend_setparam = true;
+        pal_param_bta2dp_t param_bt_a2dp = {};
 
         if (strncmp(value, "true", 4) == 0)
             param_bt_a2dp.a2dp_suspended = true;
@@ -1117,8 +1116,7 @@ bool Platform::setBluetoothParameters(const char* kvpairs) {
     }
     ret = str_parms_get_str(parms, "A2dpCaptureSuspend", value, sizeof(value));
     if (ret >= 0) {
-        pal_param_bta2dp_t param_bt_a2dp;
-        param_bt_a2dp.is_suspend_setparam = true;
+        pal_param_bta2dp_t param_bt_a2dp = {};
 
         if (strncmp(value, "true", 4) == 0)
             param_bt_a2dp.a2dp_capture_suspended = true;
@@ -1137,8 +1135,7 @@ bool Platform::setBluetoothParameters(const char* kvpairs) {
     }
     ret = str_parms_get_str(parms, "LeAudioSuspended", value, sizeof(value));
     if (ret >= 0) {
-        pal_param_bta2dp_t param_bt_a2dp;
-        param_bt_a2dp.is_suspend_setparam = true;
+        pal_param_bta2dp_t param_bt_a2dp = {};
 
         if (strcmp(value, "true") == 0) {
             param_bt_a2dp.a2dp_suspended = true;

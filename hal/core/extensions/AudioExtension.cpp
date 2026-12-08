@@ -152,7 +152,7 @@ feature_disabled:
 
 static int reconfig_cb(tSESSION_TYPE session_type, int state) {
     int ret = 0;
-    pal_param_bta2dp_t param_bt_a2dp;
+    pal_param_bta2dp_t param_bt_a2dp = {};
     LOG(DEBUG) << __func__ << " reconfig_cb enter with state "
                << reconfigStateName.at(state).c_str() << " for "
                << deviceNameLUT.at(SessionTypePalDevMap.at(session_type)).c_str();
@@ -166,7 +166,6 @@ static int reconfig_cb(tSESSION_TYPE session_type, int state) {
         if ((tRECONFIG_STATE)state == SESSION_SUSPEND) {
             std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
             param_bt_a2dp.a2dp_suspended = true;
-            param_bt_a2dp.is_suspend_setparam = false;
             param_bt_a2dp.dev_id = PAL_DEVICE_OUT_BLUETOOTH_BLE;
 
             ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_SUSPENDED, (void *)&param_bt_a2dp,
@@ -174,7 +173,6 @@ static int reconfig_cb(tSESSION_TYPE session_type, int state) {
         } else if ((tRECONFIG_STATE)state == SESSION_RESUME) {
             std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
             param_bt_a2dp.a2dp_suspended = false;
-            param_bt_a2dp.is_suspend_setparam = false;
             param_bt_a2dp.dev_id = PAL_DEVICE_OUT_BLUETOOTH_BLE;
 
             ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_SUSPENDED, (void *)&param_bt_a2dp,
@@ -194,7 +192,6 @@ static int reconfig_cb(tSESSION_TYPE session_type, int state) {
         if ((tRECONFIG_STATE)state == SESSION_SUSPEND) {
             std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
             param_bt_a2dp.a2dp_capture_suspended = true;
-            param_bt_a2dp.is_suspend_setparam = false;
             param_bt_a2dp.dev_id = PAL_DEVICE_IN_BLUETOOTH_BLE;
 
             ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_CAPTURE_SUSPENDED, (void *)&param_bt_a2dp,
@@ -202,7 +199,6 @@ static int reconfig_cb(tSESSION_TYPE session_type, int state) {
         } else if ((tRECONFIG_STATE)state == SESSION_RESUME) {
             std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
             param_bt_a2dp.a2dp_capture_suspended = false;
-            param_bt_a2dp.is_suspend_setparam = false;
             param_bt_a2dp.dev_id = PAL_DEVICE_IN_BLUETOOTH_BLE;
 
             ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_CAPTURE_SUSPENDED, (void *)&param_bt_a2dp,
@@ -212,7 +208,6 @@ static int reconfig_cb(tSESSION_TYPE session_type, int state) {
         if ((tRECONFIG_STATE)state == SESSION_SUSPEND) {
             std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
             param_bt_a2dp.a2dp_suspended = true;
-            param_bt_a2dp.is_suspend_setparam = false;
             param_bt_a2dp.dev_id = PAL_DEVICE_OUT_BLUETOOTH_A2DP;
 
             ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_SUSPENDED, (void *)&param_bt_a2dp,
@@ -220,7 +215,6 @@ static int reconfig_cb(tSESSION_TYPE session_type, int state) {
         } else if ((tRECONFIG_STATE)state == SESSION_RESUME) {
             std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
             param_bt_a2dp.a2dp_suspended = false;
-            param_bt_a2dp.is_suspend_setparam = false;
             param_bt_a2dp.dev_id = PAL_DEVICE_OUT_BLUETOOTH_A2DP;
 
             ret = pal_set_param(PAL_PARAM_ID_BT_A2DP_SUSPENDED, (void *)&param_bt_a2dp,

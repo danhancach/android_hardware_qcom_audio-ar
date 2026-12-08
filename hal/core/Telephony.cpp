@@ -1121,7 +1121,7 @@ void Telephony::updateDevices() {
         if ((palDevices[0].id == PAL_DEVICE_OUT_BLUETOOTH_BLE) &&
             (palDevices[1].id == PAL_DEVICE_IN_BLUETOOTH_BLE)) {
             updateVoiceMetadataForBT(true);
-            pal_param_bta2dp_t param_bt_a2dp;
+            pal_param_bta2dp_t param_bt_a2dp = {};
             do {
                 std::unique_lock<std::mutex> guard(AudioExtension::reconfig_wait_mutex_);
                 param_bt_a2dp_ptr = &param_bt_a2dp;
@@ -1131,7 +1131,7 @@ void Telephony::updateDevices() {
                                     &bt_param_size, nullptr);
                 if (!ret && bt_param_size && param_bt_a2dp_ptr) {
                     a2dp_suspended = param_bt_a2dp_ptr->a2dp_suspended;
-                    is_suspend_setparam = param_bt_a2dp_ptr->is_suspend_setparam;
+                    /* Backend kalama khong co is_suspend_setparam; coi la false */
                 } else {
                     LOG(ERROR) << __func__ << "getparam for PAL_PARAM_ID_BT_A2DP_SUSPENDED failed";
                 }
