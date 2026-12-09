@@ -807,7 +807,7 @@ ndk::ScopedAStatus ModulePrimary::getVendorParameters(
             if (sonyRet) LOG(VERBOSE) << __func__ << ": sony bridge 1004 ret " << sonyRet;
         }
         for (const auto& id : pendingIds) {
-            char value[256] = {0};
+            char value[8192] = {0};
             if (reply) str_parms_get_str(reply, id.c_str(), value, sizeof(value));
             _aidl_return->push_back(makeVendorParameter(id, std::string(value)));
         }
