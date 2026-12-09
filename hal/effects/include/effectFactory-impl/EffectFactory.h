@@ -23,7 +23,9 @@
 #pragma once
 
 #include <any>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -128,8 +130,19 @@ class Factory : public BnFactory {
             REQUIRES(mMutex);
 
     void loadEffectLibs();
+    void loadSonySpatializerEffect();
     /* Get effect_dl_interface_s from library handle */
     void getDlSyms_l(DlEntry& entry) REQUIRES(mMutex);
+
+    static const ::aidl::android::media::audio::common::AudioUuid& sonySpatializerUuid();
+    static bool isSonySpatializerUuid(
+            const ::aidl::android::media::audio::common::AudioUuid& uuid);
+    static const Descriptor& sonySpatializerDescriptor();
+
+    bool mSonySpatEnabled = false;
+    std::unique_ptr<void, std::function<void(void*)>> mSonyShimHandle;
+    int (*mSonyCreateFn)(const uint8_t uuid[16], AIBinder** out_binder) = nullptr;
+    int (*mSonyDestroyFn)(AIBinder* binder) = nullptr;
 };
 
 } // namespace aidl::qti::effects

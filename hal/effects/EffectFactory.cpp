@@ -20,6 +20,7 @@
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
+#include <climits>
 #include <dlfcn.h>
 #include <iterator>
 #include <memory>
@@ -27,6 +28,9 @@
 #include <unordered_set>
 #define LOG_TAG "AHAL_EffectFactoryQti"
 
+#include <aidl/android/media/audio/common/AudioChannelLayout.h>
+#include <aidl/android/media/audio/common/HeadTracking.h>
+#include <aidl/android/media/audio/common/Spatialization.h>
 #include <android-base/logging.h>
 #include <android/binder_ibinder_platform.h>
 #include <system/audio_effects/effect_uuid.h>
@@ -35,13 +39,102 @@
 #include "effect-impl/EffectTypes.h"
 #include "effectFactory-impl/EffectFactory.h"
 
+using aidl::android::hardware::audio::effect::Capability;
+using aidl::android::hardware::audio::effect::Flags;
+using aidl::android::hardware::audio::effect::Range;
+using aidl::android::hardware::audio::effect::Spatializer;
+using aidl::android::hardware::audio::effect::getEffectTypeUuidSpatializer;
+using aidl::android::hardware::audio::effect::stringToUuid;
+using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioUuid;
+using aidl::android::media::audio::common::HeadTracking;
+using aidl::android::media::audio::common::Spatialization;
 
 namespace aidl::qti::effects {
+
+namespace {
+
+constexpr const char* kSonySpatShimPath = "/vendor/lib64/hw/libsonyspatializerv2shim.so";
+constexpr const char* kSonySpatImplUuidStr = "0712c33f-a001-476d-bfad-9a8d53e43e3f";
+constexpr uint8_t kSonySpatImplBytes[16] = {
+        0x07, 0x12, 0xc3, 0x3f, 0xa0, 0x01, 0x47, 0x6d,
+        0xbf, 0xad, 0x9a, 0x8d, 0x53, 0xe4, 0x3e, 0x3f,
+};
+
+}  // namespace
+
+const AudioUuid& Factory::sonySpatializerUuid() {
+    static const AudioUuid kUuid = stringToUuid(kSonySpatImplUuidStr);
+    return kUuid;
+}
+
+bool Factory::isSonySpatializerUuid(const AudioUuid& uuid) {
+    return uuid == sonySpatializerUuid();
+}
+
+const Descriptor& Factory::sonySpatializerDescriptor() {
+    static const Descriptor kDesc = []() {
+        Descriptor d;
+        d.common.id.type = getEffectTypeUuidSpatializer();
+        d.common.id.uuid = sonySpatializerUuid();
+        d.common.id.proxy = std::nullopt;
+        d.common.flags.type = Flags::Type::INSERT;
+        d.common.flags.insert = Flags::Insert::FIRST;
+        d.common.flags.volume = Flags::Volume::NONE;
+        d.common.flags.hwAcceleratorMode = Flags::HardwareAccelerator::NONE;
+        d.common.flags.deviceIndication = true;
+        d.common.cpuLoad = 0;
+        d.common.memoryUsage = 0;
+        d.common.name = "MainSpatializer";
+        d.common.implementor = "Sony Corporation";
+
+        // Dung 6 SpatializerRange khop chinh xac ket qua probe V2 cua blob 1VII
+        const std::vector<AudioChannelLayout> chLayouts = {
+                AudioChannelLayout::make<AudioChannelLayout::layoutMask>(7534143),
+        };
+        std::vector<Range::SpatializerRange> spatRanges;
+        spatRanges.push_back({
+                .min = Spatializer::make<Spatializer::supportedChannelLayout>(chLayouts),
+                .max = Spatializer::make<Spatializer::supportedChannelLayout>(chLayouts),
+        });
+        spatRanges.push_back({
+                .min = Spatializer::make<Spatializer::spatializationLevel>(
+                        Spatialization::Level::NONE),
+                .max = Spatializer::make<Spatializer::spatializationLevel>(
+                        Spatialization::Level::MULTICHANNEL),
+        });
+        spatRanges.push_back({
+                .min = Spatializer::make<Spatializer::spatializationMode>(
+                        Spatialization::Mode::BINAURAL),
+                .max = Spatializer::make<Spatializer::spatializationMode>(
+                        Spatialization::Mode::TRANSAURAL),
+        });
+        spatRanges.push_back({
+                .min = Spatializer::make<Spatializer::headTrackingSensorId>(INT32_MIN),
+                .max = Spatializer::make<Spatializer::headTrackingSensorId>(INT32_MAX),
+        });
+        spatRanges.push_back({
+                .min = Spatializer::make<Spatializer::headTrackingMode>(
+                        HeadTracking::Mode::OTHER),
+                .max = Spatializer::make<Spatializer::headTrackingMode>(
+                        HeadTracking::Mode::RELATIVE_SCREEN),
+        });
+        spatRanges.push_back({
+                .min = Spatializer::make<Spatializer::headTrackingConnectionMode>(
+                        HeadTracking::ConnectionMode::FRAMEWORK_PROCESSED),
+                .max = Spatializer::make<Spatializer::headTrackingConnectionMode>(
+                        HeadTracking::ConnectionMode::DIRECT_TO_SENSOR_TUNNEL),
+        });
+        d.capability.range.set<Range::spatializer>(std::move(spatRanges));
+        return d;
+    }();
+    return kDesc;
+}
 
 Factory::Factory(const std::string& file) : mConfig(EffectConfig(file)) {
     LOG(VERBOSE) << __func__ << " with config file: " << file;
     loadEffectLibs();
+    loadSonySpatializerEffect();
 }
 
 Factory::~Factory() {
@@ -60,6 +153,11 @@ Factory::~Factory() {
 
 ndk::ScopedAStatus Factory::getDescriptorWithUuid_l(const AudioUuid& uuid, Descriptor* desc) {
     RETURN_IF(!desc, EX_NULL_POINTER, "nullDescriptor");
+
+    if (mSonySpatEnabled && isSonySpatializerUuid(uuid)) {
+        *desc = sonySpatializerDescriptor();
+        return ndk::ScopedAStatus::ok();
+    }
 
     if (mEffectLibMap.count(uuid)) {
         auto& entry = mEffectLibMap[uuid];
@@ -90,7 +188,7 @@ ndk::ScopedAStatus Factory::queryEffects(const std::optional<AudioUuid>& in_type
                  });
     // query through the matching list
     for (const auto& id : idList) {
-        if (mEffectLibMap.count(id.uuid)) {
+        if (mEffectLibMap.count(id.uuid) || (mSonySpatEnabled && isSonySpatializerUuid(id.uuid))) {
             Descriptor desc;
             RETURN_IF_ASTATUS_NOT_OK(getDescriptorWithUuid_l(id.uuid, &desc),
                                      "getDescriptorFailed");
@@ -129,10 +227,78 @@ ndk::ScopedAStatus Factory::queryProcessing(const std::optional<Processing::Type
     return ndk::ScopedAStatus::ok();
 }
 
+void Factory::loadSonySpatializerEffect() {
+    auto dlClose = [](void* handle) -> void {
+        if (handle && dlclose(handle)) {
+            LOG(ERROR) << "dlclose sony shim failed: " << dlerror();
+        }
+    };
+    auto handle = std::unique_ptr<void, std::function<void(void*)>>(
+            dlopen(kSonySpatShimPath, RTLD_NOW | RTLD_LOCAL), dlClose);
+    if (!handle) {
+        LOG(INFO) << __func__ << " shim khong co san, bo qua: " << dlerror();
+        return;
+    }
+
+    auto initFn = reinterpret_cast<int (*)(void)>(dlsym(handle.get(), "sony_spat_v2_init"));
+    auto createFn = reinterpret_cast<int (*)(const uint8_t[16], AIBinder**)>(
+            dlsym(handle.get(), "sony_spat_v2_create"));
+    auto destroyFn = reinterpret_cast<int (*)(AIBinder*)>(
+            dlsym(handle.get(), "sony_spat_v2_destroy"));
+    auto errFn = reinterpret_cast<const char* (*)(void)>(
+            dlsym(handle.get(), "sony_spat_v2_error"));
+
+    if (!initFn || !createFn || !destroyFn) {
+        LOG(WARNING) << __func__ << " thieu symbol trong " << kSonySpatShimPath;
+        return;
+    }
+    if (initFn() != 0) {
+        LOG(WARNING) << __func__ << " sony_spat_v2_init that bai: "
+                     << (errFn ? errFn() : "unknown");
+        return;
+    }
+
+    std::lock_guard lg(mMutex);
+    mSonyShimHandle = std::move(handle);
+    mSonyCreateFn = createFn;
+    mSonyDestroyFn = destroyFn;
+    mSonySpatEnabled = true;
+
+    Descriptor::Identity id;
+    id.type = getEffectTypeUuidSpatializer();
+    id.uuid = sonySpatializerUuid();
+    id.proxy = std::nullopt;
+    mIdentitySet.insert(std::move(id));
+    LOG(INFO) << __func__ << " da nap Sony 360 Spatializer qua shim V2";
+}
+
 ndk::ScopedAStatus Factory::createEffect(const AudioUuid& in_impl_uuid,
                                          std::shared_ptr<IEffect>* _aidl_return) {
     LOG(VERBOSE) << __func__ << ": UUID " << toString(in_impl_uuid);
     std::lock_guard lg(mMutex);
+    if (mSonySpatEnabled && isSonySpatializerUuid(in_impl_uuid)) {
+        AIBinder* rawBinder = nullptr;
+        if (!mSonyCreateFn || mSonyCreateFn(kSonySpatImplBytes, &rawBinder) != 0 || !rawBinder) {
+            LOG(ERROR) << __func__ << ": Sony spatializer shim createEffect that bai";
+            return ndk::ScopedAStatus::fromExceptionCode(EX_TRANSACTION_FAILED);
+        }
+        std::shared_ptr<IEffect> effectSp = IEffect::fromBinder(ndk::SpAIBinder(rawBinder));
+        if (!effectSp) {
+            LOG(ERROR) << __func__ << ": IEffect::fromBinder tra null cho Sony spatializer";
+            if (mSonyDestroyFn) {
+                mSonyDestroyFn(rawBinder);
+            }
+            return ndk::ScopedAStatus::fromExceptionCode(EX_TRANSACTION_FAILED);
+        }
+        *_aidl_return = effectSp;
+        ndk::SpAIBinder effectBinder = effectSp->asBinder();
+        AIBinder_setMinSchedulerPolicy(effectBinder.get(), SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+        AIBinder_setInheritRt(effectBinder.get(), true);
+        mEffectMap[std::weak_ptr<IEffect>(effectSp)] =
+                std::make_pair(in_impl_uuid, std::move(effectBinder));
+        LOG(DEBUG) << __func__ << ": Sony spatializer V2 instance created via shim";
+        return ndk::ScopedAStatus::ok();
+    }
     if (mEffectLibMap.count(in_impl_uuid)) {
         auto& entry = mEffectLibMap[in_impl_uuid];
         getDlSyms_l(entry);
@@ -167,6 +333,17 @@ ndk::ScopedAStatus Factory::destroyEffectImpl_l(const std::shared_ptr<IEffect>& 
     // find the effect entry with key (std::weak_ptr<IEffect>)
     if (auto effectIt = mEffectMap.find(wpHandle); effectIt != mEffectMap.end()) {
         auto& uuid = effectIt->second.first;
+        if (mSonySpatEnabled && isSonySpatializerUuid(uuid)) {
+            if (!mSonyDestroyFn) {
+                return ndk::ScopedAStatus::fromExceptionCode(EX_NULL_POINTER);
+            }
+            if (mSonyDestroyFn(effectIt->second.second.get()) != 0) {
+                LOG(ERROR) << __func__ << ": Sony spatializer destroyEffect that bai";
+                return ndk::ScopedAStatus::fromExceptionCode(EX_TRANSACTION_FAILED);
+            }
+            mEffectMap.erase(effectIt);
+            return ndk::ScopedAStatus::ok();
+        }
         // find implementation library with UUID
         if (auto libIt = mEffectLibMap.find(uuid); libIt != mEffectLibMap.end()) {
             auto& interface = std::get<kMapEntryInterfaceIndex>(libIt->second);

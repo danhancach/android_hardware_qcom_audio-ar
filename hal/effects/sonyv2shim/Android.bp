@@ -1,0 +1,28 @@
+cc_library_shared {
+    name: "libsonyspatializerv2shim",
+    vendor: true,
+    relative_install_path: "hw",
+
+    export_include_dirs: ["include"],
+
+    srcs: [
+        "SonySpatializerV2Shim.cpp",
+    ],
+
+    shared_libs: [
+        "android.hardware.audio.effect-V2-ndk",
+        "android.media.audio.common.types-V3-ndk",
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "libbase",
+        "liblog",
+        "libdl",
+        "libbinder_ndk",
+    ],
+
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
