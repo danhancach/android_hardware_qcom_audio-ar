@@ -3,6 +3,9 @@ service vendor.audio-hal-aidl /vendor/bin/hw/audiohalservice.qti
     user audioserver
     group audio media mediadrm drmrpc inet net_bt net_bt_admin net_bw_acct wakelock context_hub oem_2901 oem_2912
     capabilities BLOCK_SUSPEND SYS_NICE
+    # Blob Dolby 1VII kiem tra device identity; libcutils remap model/device
+    # trong dung process nay nen blob goc khong can patch
+    setenv DOLBY_ID_SPOOF 1
     # setting RLIMIT_RTPRIO allows binder RT priority inheritance
     rlimit rtprio 10 10
     ioprio rt 4
