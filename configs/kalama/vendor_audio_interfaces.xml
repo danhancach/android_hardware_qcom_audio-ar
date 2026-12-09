@@ -18,4 +18,8 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
             method="registerService" mandatory="true"/>
     <library name = "audiohal-default" libraryName="libaudiocorehal.default.so"
             method="registerServices" mandatory="true"/>
+    <!-- Sound Trigger AIDL st-hal-ar; mandatory=false trong luot bring-up de
+         khong LOG_ALWAYS_FATAL (boot-loop) neu dang ky that bai. -->
+    <library name = "soundtriggerhal-qti" libraryName="libsoundtriggerhal.qti.so"
+            method="createISoundTriggerFactory" mandatory="false"/>
 </libraries>
