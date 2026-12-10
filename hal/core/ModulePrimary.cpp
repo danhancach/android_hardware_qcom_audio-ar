@@ -20,10 +20,14 @@
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
+#include <atomic>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #define LOG_TAG "AHAL_ModulePrimary_QTI"
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <android-base/strings.h>
 #include <cutils/str_parms.h>
 
@@ -71,6 +75,8 @@ enum : uint32_t {
     kSonyParamSetParameters = 1003,
     kSonyParamGetParameters = 1004,
 };
+
+std::atomic<bool> gWindNrEnabled{false};
 }  // namespace
 
 namespace qti::audio::core {
@@ -443,7 +449,21 @@ ndk::ScopedAStatus ModulePrimary::setVendorParameters(
     LOG(VERBOSE) << __func__ << ": parameter count " << in_parameters.size()
                << ", async: " << in_async;
     for (const auto& p : in_parameters) {
-        if (p.id == VendorDebug::kForceTransientBurstName) {
+        if (p.id == "wind_nr_enabled") {
+            std::string strVal;
+            bool enabled = false;
+            if (extractParameter<VString>(p, &strVal)) {
+                enabled = (strVal == "1" || strVal == "true");
+            } else if (!extractParameter<Boolean>(p, &enabled)) {
+                return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+            }
+            gWindNrEnabled.store(enabled);
+            LOG(INFO) << __func__ << ": wind_nr_enabled=" << (enabled ? 1 : 0);
+        } else if (p.id == "wind_nr_supported") {
+            LOG(DEBUG) << __func__ << ": bo qua set read-only wind_nr_supported";
+        } else if (p.id == "3rd_mic_capable_pf" || p.id == "3rd_mic_attached") {
+            LOG(DEBUG) << __func__ << ": bo qua set read-only " << p.id;
+        } else if (p.id == VendorDebug::kForceTransientBurstName) {
             if (!extractParameter<Boolean>(p, &mVendorDebug.forceTransientBurst)) {
                 return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
             }
@@ -768,7 +788,27 @@ ndk::ScopedAStatus ModulePrimary::getVendorParameters(
         const std::vector<std::string>& in_ids,
         std::vector<::aidl::android::hardware::audio::core::VendorParameter>* _aidl_return) {
     LOG(DEBUG) << __func__ << ": id count: " << in_ids.size();
+    std::vector<std::string> remainingIds;
+    remainingIds.reserve(in_ids.size());
     for (const auto& id : in_ids) {
+        if (id == "3rd_mic_capable_pf" || id == "3rd_mic_attached") {
+            const std::string attached =
+                    ::android::base::GetProperty("vendor.audio.3rd_mic_attached", "false");
+            const char* val = (attached == "true" || attached == "1") ? "1" : "0";
+            _aidl_return->push_back(makeVendorParameter(id, val));
+            LOG(INFO) << __func__ << ": " << id << " -> " << val;
+        } else if (id == "wind_nr_supported") {
+            _aidl_return->push_back(makeVendorParameter(id, "1"));
+            LOG(INFO) << __func__ << ": wind_nr_supported -> 1";
+        } else if (id == "wind_nr_enabled") {
+            const char* val = gWindNrEnabled.load() ? "1" : "0";
+            _aidl_return->push_back(makeVendorParameter(id, val));
+            LOG(INFO) << __func__ << ": wind_nr_enabled -> " << val;
+        } else {
+            remainingIds.push_back(id);
+        }
+    }
+    for (const auto& id : remainingIds) {
         if (id == VendorDebug::kForceTransientBurstName) {
             VendorParameter forceTransientBurst{.id = id};
             forceTransientBurst.ext.setParcelable(Boolean{mVendorDebug.forceTransientBurst});
@@ -780,7 +820,7 @@ ndk::ScopedAStatus ModulePrimary::getVendorParameters(
         }
     }
 
-    auto results = processGetVendorParameters(in_ids);
+    auto results = processGetVendorParameters(remainingIds);
     std::move(results.begin(), results.end(), std::back_inserter(*_aidl_return));
 
     // Sony: hoi libar-pal (1004) cho cac key con thieu va dien gia tri de khop so luong
@@ -788,7 +828,7 @@ ndk::ScopedAStatus ModulePrimary::getVendorParameters(
         struct str_parms* query = str_parms_create();
         struct str_parms* reply = str_parms_create();
         std::vector<std::string> pendingIds;
-        for (const auto& id : in_ids) {
+        for (const auto& id : remainingIds) {
             bool answered = false;
             for (const auto& r : *_aidl_return) {
                 if (r.id == id) {

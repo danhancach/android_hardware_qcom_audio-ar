@@ -1345,6 +1345,61 @@ void Platform::setHdrOnPalDevice(pal_device* palDeviceIn) {
 
 }
 
+// Chon custom key mic theo source + so kenh + PAL device id.
+// Port tu misc_update_custom_config cua libar-pal stock (Sony), khong co trong
+// ban source-build. Chi ap cho stream input DEEP_BUFFER/mono-stereo thuong.
+static void sonySetMicCustomKey(
+        const ::aidl::android::media::audio::common::AudioSource& source, int32_t sampleRate,
+        size_t channels, std::vector<pal_device>& palDevices) {
+    if (sampleRate <= 0 || sampleRate >= 0x10000) {
+        return;
+    }
+    const bool stereo = channels > 1;
+    const bool isCamcorder =
+            (source == ::aidl::android::media::audio::common::AudioSource::CAMCORDER);
+    for (auto& dev : palDevices) {
+        const char* cur = dev.custom_config.custom_key;
+        const bool isEmpty = (cur[0] == '\0');
+        const bool isCamLandscape = (strcmp(cur, "camcorder_landscape") == 0);
+        const bool isSonyKey = (strncmp(cur, "sony-", 5) == 0);
+        // Stock misc_update_custom_config ghi de "" / key sony-* / "camcorder_landscape" (khi camcorder)
+        if (!isEmpty && !isSonyKey && !(isCamcorder && isCamLandscape)) {
+            continue;
+        }
+        const char* key = nullptr;
+        if (isCamcorder) {
+            if (dev.id == PAL_DEVICE_IN_HANDSET_MIC) {
+                key = stereo ? "sony-handset-mic-camcorder-stereo"
+                             : "sony-handset-mic-camcorder-mono";
+            } else if (dev.id == PAL_DEVICE_IN_SPEAKER_MIC) {
+                key = stereo ? "sony-speaker-mic-camcorder-stereo"
+                             : "sony-speaker-mic-camcorder-mono";
+            }
+        } else if (dev.id == PAL_DEVICE_IN_HANDSET_MIC) {
+            if (source == ::aidl::android::media::audio::common::AudioSource::MIC) {
+                key = stereo ? "sony-handset-mic-audiorec-stereo"
+                             : "sony-handset-mic-audiorec-mono";
+            } else if (source ==
+                       ::aidl::android::media::audio::common::AudioSource::UNPROCESSED) {
+                key = stereo ? "sony-handset-mic-unprocess-stereo"
+                             : "sony-handset-mic-unprocess-mono";
+            } else if (source == ::aidl::android::media::audio::common::AudioSource::
+                                       VOICE_RECOGNITION) {
+                key = stereo ? "sony-handset-mic-voicerec-stereo"
+                             : "sony-handset-mic-voicerec-mono";
+            }
+        }
+        if (key != nullptr) {
+            std::string prevKey(cur);
+            setPalDeviceCustomKey(dev, key);
+            LOG(INFO) << __func__ << " sony mic custom key:" << key
+                      << " prev:" << (prevKey.empty() ? "<empty>" : prevKey)
+                      << " dev:" << dev.id << " src:" << static_cast<int>(source)
+                      << " sr:" << sampleRate << " ch:" << channels;
+        }
+    }
+}
+
 void Platform::configurePalDevices(
         const ::aidl::android::media::audio::common::AudioPortConfig& mixPortConfig,
         std::vector<pal_device>& palDevices) {
@@ -1374,6 +1429,9 @@ void Platform::configurePalDevices(
         std::for_each(palDevices.begin(), palDevices.end(),
                       [&](auto& palDevice) { this->setHdrOnPalDevice(&palDevice); });
     }
+
+    // Khong phai HDR: chon key mic Sony theo source/sr/kenh/device (khop stock misc_update_custom_config).
+    sonySetMicCustomKey(audioSourceType, sampleRate, getChannelCount(channelLayout), palDevices);
 }
 
 void Platform::updateHotwordPortConfig(

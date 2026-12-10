@@ -764,6 +764,19 @@ void StreamInPrimary::configure() {
     if (mTag == Usecase::PCM_RECORD || mTag == Usecase::COMPRESS_CAPTURE) {
         LOG(DEBUG) << __func__ << mLogPrefix << " PalDevices is config";
         mPlatform.configurePalDevices(mMixPortConfig, palDevices);
+        // Sony: mic sau (BACK_MIC) voi camcorder dung graph mono cua stock
+        const auto& source = getAudioSource(mMixPortConfig);
+        const bool isBackMic =
+                std::any_of(mConnectedDevices.cbegin(), mConnectedDevices.cend(),
+                            [](const AudioDevice& device) {
+                                return device.type.type == AudioDeviceType::IN_MICROPHONE_BACK;
+                            });
+        if (source && source.value() == AudioSource::CAMCORDER && isBackMic) {
+            mPlatform.configurePalDevicesCustomKey(palDevices,
+                                                  "sony-speaker-mic-camcorder-mono");
+            LOG(INFO) << __func__ << mLogPrefix
+                      << ": sony camcorder mono key for back mic";
+        }
     }
 
     uint64_t cookie = reinterpret_cast<uint64_t>(this);
