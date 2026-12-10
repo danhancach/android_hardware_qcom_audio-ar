@@ -37,6 +37,14 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
             <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="FIXED_Q_8_24" />
             <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_24_BIT" />
             <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_32_BIT" />
+            <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="FLOAT_32_BIT" />
+        </mixPort>
+        <!-- hires deep buffer (1VII): duong PCM phan mem 96/192 kHz, on dinh khi seek -->
+        <mixPort name="deep_buffer_hires96_out" role="source" flags="DEEP_BUFFER">
+            <profile samplingRates="96000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="FLOAT_32_BIT" />
+        </mixPort>
+        <mixPort name="deep_buffer_hires192_out" role="source" flags="DEEP_BUFFER">
+            <profile samplingRates="192000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="FLOAT_32_BIT" />
         </mixPort>
         <mixPort name="mmap_no_irq_out" role="source" flags="DIRECT MMAP_NOIRQ">
             <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
@@ -48,11 +56,12 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
         <mixPort name="spatial_out" role="source" flags="SPATIALIZER">
             <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
         </mixPort>
-        <mixPort name="direct_pcm_out" role="source" flags="DIRECT">
+        <mixPort name="direct_pcm_out" role="source" recommendedMuteDurationMs="160" maxOpenCount="3" maxActiveCount="3" flags="DIRECT">
             <profile samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO LAYOUT_2POINT1 LAYOUT_QUAD LAYOUT_PENTA LAYOUT_5POINT1 LAYOUT_6POINT1 LAYOUT_7POINT1" formatType="PCM" pcmType="INT_16_BIT" />
             <profile samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO LAYOUT_2POINT1 LAYOUT_QUAD LAYOUT_PENTA LAYOUT_5POINT1 LAYOUT_6POINT1 LAYOUT_7POINT1" formatType="PCM" pcmType="FIXED_Q_8_24" />
             <profile samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO LAYOUT_2POINT1 LAYOUT_QUAD LAYOUT_PENTA LAYOUT_5POINT1 LAYOUT_6POINT1 LAYOUT_7POINT1" formatType="PCM" pcmType="INT_24_BIT" />
             <profile samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO LAYOUT_2POINT1 LAYOUT_QUAD LAYOUT_PENTA LAYOUT_5POINT1 LAYOUT_6POINT1 LAYOUT_7POINT1" formatType="PCM" pcmType="INT_32_BIT" />
+            <profile samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO LAYOUT_2POINT1 LAYOUT_QUAD LAYOUT_PENTA LAYOUT_5POINT1 LAYOUT_6POINT1 LAYOUT_7POINT1" formatType="PCM" pcmType="FLOAT_32_BIT" />
         </mixPort>
         <mixPort name="compress_offload_out" role="source" recommendedMuteDurationMs="190" flags="DIRECT COMPRESS_OFFLOAD NON_BLOCKING GAPLESS_OFFLOAD">
             <profile samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000" channelLayouts="LAYOUT_STEREO LAYOUT_MONO" formatType="NON_PCM" encoding="audio/mpeg" />
@@ -187,10 +196,18 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
             <profile samplingRates="8000 16000 32000 48000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
         </devicePort>
         <devicePort tagName="usb_device_out" deviceType="OUT_DEVICE" connection="usb" role="sink">
+            <!-- DAC USB: mo 16/24/32/float de HAL khong ha xuong 16-bit khi dynamic profile rong -->
             <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+            <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_24_BIT" />
+            <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_32_BIT" />
+            <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="FLOAT_32_BIT" />
         </devicePort>
         <devicePort tagName="usb_headset" deviceType="OUT_HEADSET" connection="usb" role="sink">
+            <!-- DAC USB: mo 16/24/32/float de HAL khong ha xuong 16-bit khi dynamic profile rong -->
             <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+            <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_24_BIT" />
+            <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="INT_32_BIT" />
+            <profile samplingRates="44100 48000 64000 88200 96000 128000 176400 192000" channelLayouts="LAYOUT_MONO LAYOUT_STEREO" formatType="PCM" pcmType="FLOAT_32_BIT" />
         </devicePort>
         <!-- end of sink DEVICE PORT -->
 
@@ -236,11 +253,11 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
     </devicePorts>
     <routes>
         <route type="mix" sink="earpiece" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out" />
-        <route type="mix" sink="speaker_safe" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
-        <route type="mix" sink="speaker" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
-        <route type="mix" sink="wired_headset" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
-        <route type="mix" sink="wired_headphones" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
-        <route type="mix" sink="line_device_out" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="speaker_safe" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="speaker" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="wired_headset" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,deep_buffer_hires192_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="wired_headphones" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,deep_buffer_hires192_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="line_device_out" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,deep_buffer_hires192_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
         <route type="mix" sink="hdmi_device_out" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,haptics_out" />
         <route type="mix" sink="proxy_device_out" sources="primary_out,deep_buffer_out,direct_pcm_out,compress_offload_out,haptics_out" />
         <route type="mix" sink="fm_device_out" sources="primary_out" />
