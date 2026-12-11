@@ -4,12 +4,16 @@
  */
 
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 
 #define LOG_TAG "AHAL_StreamOut_QTI"
 
 #include <android-base/logging.h>
 #include <audio_utils/clock.h>
+#include <cutils/properties.h>
 #include <hardware/audio.h>
+#include <tinyalsa/asoundlib.h>
 #include <qti-audio-core/Module.h>
 #include <qti-audio-core/ModulePrimary.h>
 #include <qti-audio-core/Parameters.h>
@@ -458,7 +462,10 @@ void StreamOutPrimary::resume() {
     ssize_t bytesWritten;
     if (mBufferFormatConverter.has_value()) {
         bytesWritten = convertBufferAndWrite(buffer, frameCount);
-    } else if (mTag == Usecase::HAPTICS_PLAYBACK && mHapticsPalHandle) {
+    } else if (mTag == Usecase::HAPTICS_PLAYBACK) {
+        // Luon tach kenh haptic khoi audio, ke ca khi haptics stream khong mo
+        // duoc: neu ghi nguyen buffer 3 kenh vao PCM 2 kenh thi kenh rung
+        // (haptic-A) bi day ra loa.
         bytesWritten = hapticsWrite(buffer, frameCount);
     } else {
         bytesWritten = ::pal_stream_write(mPalHandle, &palBuffer);
@@ -496,64 +503,86 @@ void StreamOutPrimary::resume() {
     return -EINVAL;
 }
 ::android::status_t StreamOutPrimary::hapticsWrite(const void* buffer, size_t frameCount) {
-    int ret_audio = 0;
-    int ret_haptics = 0;
-    bool allocHapticsBuffer = false;
-    struct pal_buffer audioBuf;
-    struct pal_buffer hapticsBuf;
+    struct pal_buffer audioBuf {};
+    struct pal_buffer hapticsBuf {};
     size_t srcIndex = 0, audIndex = 0, hapIndex = 0;
-    uint8_t channelCount =  getChannelCount(mMixPortConfig.channelMask.value());
-    uint8_t bytesPerSample = getPcmSampleSizeInBytes(mMixPortConfig.format.value().pcm);
-    uint32_t frameSize = channelCount * bytesPerSample;
+    const uint8_t srcChannelCount = getChannelCount(mMixPortConfig.channelMask.value());
+    const uint8_t bytesPerSample = getPcmSampleSizeInBytes(mMixPortConfig.format.value().pcm);
+    const uint32_t frameSize = srcChannelCount * bytesPerSample;
 
-    // Calculate Haptics Buffer size
+    // Kenh haptic trong buffer AF (thuong 1) tach khoi kenh audio; PAL/cs40 mo 2ch.
+    const uint8_t srcHapCh = (mHapticsSrcChannelCount == 0) ? 1 : mHapticsSrcChannelCount;
+    const uint8_t devHapCh = (mHapticsChannelCount == 0) ? 2 : mHapticsChannelCount;
+    const uint32_t srcHapFrameSize = bytesPerSample * srcHapCh;
+    const uint32_t devHapFrameSize = bytesPerSample * devHapCh;
+    const uint32_t srcAudioFrameSize = frameSize - srcHapFrameSize;
+    const bool upmixHapMonoToStereo = (srcHapCh == 1 && devHapCh == 2);
 
-    uint32_t hapticsFrameSize = mHapticsChannelCount * bytesPerSample;
-    uint32_t audioFrameSize = frameSize - hapticsFrameSize;
-    uint32_t totalHapticsBufferSize = frameCount * hapticsFrameSize;
-
-
-    if (!mHapticsBuffer) {
-        allocHapticsBuffer = true;
-    } else if (mHapticsBufSize < totalHapticsBufferSize) {
-        allocHapticsBuffer = true;
-        mHapticsBufSize = 0;
+    if (frameSize == 0 || srcAudioFrameSize == 0) {
+        LOG(ERROR) << __func__ << mLogPrefix << " invalid frame size " << frameSize;
+        return -EINVAL;
     }
 
-    if (allocHapticsBuffer) {
-        mHapticsBuffer = std::make_unique<uint8_t[]>(totalHapticsBufferSize);
-        if(!mHapticsBuffer) {
-            LOG(ERROR) << __func__ << ": Failed to allocate haptic buffer";
+    const size_t totalAudioBufferSize = frameCount * srcAudioFrameSize;
+    if (!mHapticsAudioBuffer || mHapticsAudioBufSize < totalAudioBufferSize) {
+        mHapticsAudioBuffer = std::make_unique<uint8_t[]>(totalAudioBufferSize);
+        if (!mHapticsAudioBuffer) {
+            LOG(ERROR) << __func__ << mLogPrefix << ": Failed to allocate audio buffer";
             return -ENOMEM;
         }
-        mHapticsBufSize = totalHapticsBufferSize;
+        mHapticsAudioBufSize = totalAudioBufferSize;
     }
 
-    audioBuf.buffer = (uint8_t *)buffer;
-    audioBuf.size = frameCount * audioFrameSize;
+    audioBuf.buffer = reinterpret_cast<uint8_t*>(mHapticsAudioBuffer.get());
+    audioBuf.size = totalAudioBufferSize;
     audioBuf.offset = 0;
-    hapticsBuf.buffer  = reinterpret_cast<uint8_t*>(mHapticsBuffer.get());
-    hapticsBuf.size = frameCount * hapticsFrameSize;
-    hapticsBuf.offset = 0;
 
-    for (size_t i = 0; i < frameCount; i++) {
-        memcpy((uint8_t *)(audioBuf.buffer) + audIndex, (uint8_t *)(audioBuf.buffer) + srcIndex,
-            audioFrameSize);
-        audIndex += audioFrameSize;
-        srcIndex += audioFrameSize;
-
-        memcpy((uint8_t *)(hapticsBuf.buffer) + hapIndex, (uint8_t *)(audioBuf.buffer) + srcIndex,
-            hapticsFrameSize);
-        hapIndex += hapticsFrameSize;
-        srcIndex += hapticsFrameSize;
+    if (mHapticsPalHandle) {
+        const size_t totalHapticsBufferSize = frameCount * devHapFrameSize;
+        if (!mHapticsBuffer || mHapticsBufSize < totalHapticsBufferSize) {
+            mHapticsBuffer = std::make_unique<uint8_t[]>(totalHapticsBufferSize);
+            if (!mHapticsBuffer) {
+                LOG(ERROR) << __func__ << mLogPrefix << ": Failed to allocate haptic buffer";
+                return -ENOMEM;
+            }
+            mHapticsBufSize = totalHapticsBufferSize;
+        }
+        hapticsBuf.buffer = reinterpret_cast<uint8_t*>(mHapticsBuffer.get());
+        hapticsBuf.size = totalHapticsBufferSize;
+        hapticsBuf.offset = 0;
     }
-    // write audio data
-    ret_audio = ::pal_stream_write(mPalHandle, &audioBuf);
-    // write haptics data
-    ret_haptics = ::pal_stream_write(mHapticsPalHandle, &hapticsBuf);
 
-    if (ret_audio < 0 || ret_haptics < 0) {
-        return (ret_audio < 0) ? ret_audio : ret_haptics;
+    const uint8_t* const src = static_cast<const uint8_t*>(buffer);
+    for (size_t i = 0; i < frameCount; i++) {
+        memcpy(audioBuf.buffer + audIndex, src + srcIndex, srcAudioFrameSize);
+        audIndex += srcAudioFrameSize;
+        srcIndex += srcAudioFrameSize;
+
+        if (!mHapticsPalHandle) {
+            srcIndex += srcHapFrameSize;
+            continue;
+        }
+
+        memcpy(hapticsBuf.buffer + hapIndex, src + srcIndex, srcHapFrameSize);
+        if (upmixHapMonoToStereo) {
+            // L=R=haptic: cs40/A2H lay ASP_RX; R=0 de bi coi la khong co tin hieu.
+            memcpy(hapticsBuf.buffer + hapIndex + srcHapFrameSize, src + srcIndex,
+                   srcHapFrameSize);
+        }
+        hapIndex += devHapFrameSize;
+        srcIndex += srcHapFrameSize;
+    }
+
+    if (mHapticsPalHandle) {
+        // Ghi haptic truoc de khong tre audio khi cs40 cham.
+        if (ssize_t ret = ::pal_stream_write(mHapticsPalHandle, &hapticsBuf); ret < 0) {
+            LOG(ERROR) << __func__ << mLogPrefix << " haptics write failed " << ret;
+        }
+    }
+
+    if (ssize_t ret = ::pal_stream_write(mPalHandle, &audioBuf); ret < 0) {
+        LOG(ERROR) << __func__ << mLogPrefix << " audio write failed " << ret;
+        return ret;
     }
 
     return (frameSize * frameCount);
@@ -922,6 +951,78 @@ ndk::ScopedAStatus StreamOutPrimary::removeEffect(
 
 // end of StreamCommonInterface Methods
 
+bool StreamOutPrimary::findCs40HapticAlsaDevice(int* card, int* device) {
+    // Tim PCM playback gan cs40l2x (MI2S-LPAIF-RX-PRIMARY cs40l2x-pcm)
+    std::ifstream pcmFile("/proc/asound/pcm");
+    if (!pcmFile.is_open()) {
+        LOG(ERROR) << __func__ << mLogPrefix << " cannot open /proc/asound/pcm";
+        return false;
+    }
+    std::string line;
+    while (std::getline(pcmFile, line)) {
+        if (line.find("cs40l2x") == std::string::npos) continue;
+        if (line.find("playback") == std::string::npos) continue;
+        int c = 0, d = 0;
+        if (sscanf(line.c_str(), "%d-%d:", &c, &d) == 2) {
+            *card = c;
+            *device = d;
+            return true;
+        }
+    }
+    LOG(ERROR) << __func__ << mLogPrefix << " cs40l2x playback PCM not found";
+    return false;
+}
+
+void StreamOutPrimary::releaseHapticMixerLocked() {
+    if (mHapticMixer_) {
+        mixer_close(mHapticMixer_);
+        mHapticMixer_ = nullptr;
+        mHapticMixerCard_ = -1;
+    }
+}
+
+struct mixer* StreamOutPrimary::getHapticMixerLocked() {
+    if (mHapticMixer_) return mHapticMixer_;
+
+    int card = mHapticMixerCard_;
+    if (card < 0) {
+        int dev = 0;
+        if (!findCs40HapticAlsaDevice(&card, &dev)) card = 0;
+    }
+    mHapticMixer_ = mixer_open(card);
+    if (!mHapticMixer_) {
+        LOG(ERROR) << __func__ << mLogPrefix << " mixer_open card " << card << " failed";
+        return nullptr;
+    }
+    mHapticMixerCard_ = card;
+    return mHapticMixer_;
+}
+
+int StreamOutPrimary::setHapticsMixerSourcePcmLocked() {
+    struct mixer* mx = getHapticMixerLocked();
+    if (!mx) return -ENODEV;
+
+    int ret = 0;
+    struct mixer_ctl* src = mixer_get_ctl_by_name(mx, "Haptics Source");
+    if (src) {
+        ret = mixer_ctl_set_enum_by_string(src, "PCM");
+        LOG(DEBUG) << __func__ << mLogPrefix << " Haptics Source=PCM ret=" << ret;
+    } else {
+        LOG(ERROR) << __func__ << mLogPrefix << " mixer ctl Haptics Source not found";
+        ret = -ENOENT;
+    }
+
+    // A2H phai unmute; neu khong thi tin hieu ASP_RX bi chan -> khong rung.
+    struct mixer_ctl* a2hMute = mixer_get_ctl_by_name(mx, "A2H Mute Switch");
+    if (a2hMute) {
+        int mret = mixer_ctl_set_value(a2hMute, 0, 0);
+        mret |= mixer_ctl_set_value(a2hMute, 1, 0);
+        LOG(DEBUG) << __func__ << mLogPrefix << " A2H Mute=Off ret=" << mret;
+    }
+
+    return ret;
+}
+
 size_t StreamOutPrimary::getPlatformDelay() const noexcept {
     return 0;
 }
@@ -954,7 +1055,6 @@ void StreamOutPrimary::configure() {
 
     const auto startTime = std::chrono::steady_clock::now();
     std::unique_ptr<pal_channel_info> palNonHapticChannelInfo;
-    std::unique_ptr<pal_channel_info> palHapticChannelInfo;
     AudioChannelLayout channelLayout;
     AudioChannelLayout hapticChannelLayout;
 
@@ -1058,14 +1158,19 @@ void StreamOutPrimary::configure() {
         LOG(DEBUG) << __func__ << mLogPrefix << " pal channel info for haptics stream "
                << hapticChannelLayout.toString();
 
-        palHapticChannelInfo = PlatformConverter::getPalChannelInfoForChannelCount(
-          getChannelCount(hapticChannelLayout));
-
-        if (palHapticChannelInfo == nullptr) {
-            LOG(ERROR) << __func__ << mLogPrefix << " failed to find pal channel info for haptics"
-               << hapticChannelLayout.toString();
-            return ;
+        // So kenh haptic nguon (AF gui 1 kenh trong STEREO_HAPTIC_A).
+        mHapticsSrcChannelCount = getChannelCount(hapticChannelLayout);
+        if (mHapticsSrcChannelCount == 0) {
+            mHapticsSrcChannelCount = 1;
         }
+
+        // cs40l2x can BCLK 1.536MHz = 48k * 16bit * 2ch. Mo device 2ch bat ke
+        // nguon haptic 1 hay 2 kenh, neu khong hw_params tra -EINVAL (BCLK 768k).
+        struct pal_channel_info hapticsChInfo {};
+        hapticsChInfo.channels = 2;
+        hapticsChInfo.ch_map[0] = PAL_CHMAP_CHANNEL_FL;
+        hapticsChInfo.ch_map[1] = PAL_CHMAP_CHANNEL_FR;
+        mHapticsChannelCount = hapticsChInfo.channels;
 
         // set haptics stream attributes
         struct pal_stream_attributes hapticsStreamAttributes {};
@@ -1075,21 +1180,28 @@ void StreamOutPrimary::configure() {
         hapticsStreamAttributes.out_media_config.sample_rate = Platform::kDefaultOutputSampleRate;
         hapticsStreamAttributes.out_media_config.bit_width = Platform::kDefaultPCMBidWidth;
         hapticsStreamAttributes.out_media_config.aud_fmt_id = Platform::kDefaultPalPCMFormat;
-        hapticsStreamAttributes.out_media_config.ch_info = *(palHapticChannelInfo);
+        hapticsStreamAttributes.out_media_config.ch_info = hapticsChInfo;
         hapticsStreamAttributes.info.opt_stream_info.haptics_type = PAL_STREAM_HAPTICS_RINGTONE;
-        mHapticsChannelCount = hapticsStreamAttributes.out_media_config.ch_info.channels;
 
         // set haptics device
         struct pal_device hapticsDevice {};
         hapticsDevice.id = PAL_DEVICE_OUT_HAPTICS_DEVICE;
         hapticsDevice.config.sample_rate = Platform::kDefaultOutputSampleRate;
         hapticsDevice.config.bit_width = Platform::kDefaultPCMBidWidth;
-        hapticsDevice.config.ch_info = hapticsStreamAttributes.out_media_config.ch_info;
+        hapticsDevice.config.ch_info = hapticsChInfo;
         hapticsDevice.config.aud_fmt_id = Platform::kDefaultPalPCMFormat;
+        LOG(DEBUG) << __func__ << mLogPrefix << " haptics src_ch="
+                   << std::to_string(mHapticsSrcChannelCount) << " -> device 2ch (cs40 BCLK)";
 
         if (int32_t ret = ::pal_stream_open(&hapticsStreamAttributes, 1, &hapticsDevice, 0,
                                         nullptr, palFn, cookie, &(this->mHapticsPalHandle))) {
             LOG(ERROR) << __func__ << mLogPrefix << " pal_stream_open failed for haptics " << ret;
+            mHapticsPalHandle = nullptr;
+        } else {
+            // SonyCirrusDVS/haptics-dev mac dinh A2H; ep PCM sau khi mo device.
+            if (property_get_bool("persist.vendor.audio.haptic_alsa_prefer", true)) {
+                setHapticsMixerSourcePcmLocked();
+            }
         }
     }
 
@@ -1139,17 +1251,19 @@ void StreamOutPrimary::configure() {
     }
     if (mTag == Usecase::HAPTICS_PLAYBACK && mHapticsPalHandle) {
         const size_t hapticsRingBufCount = ringBufCount;
-        size_t hapticsFrameSize = getFrameSizeInBytes(mMixPortConfig.format.value(), hapticChannelLayout);
+        // Ring buffer haptic theo so kenh device (2), khong theo kenh nguon (1).
+        const size_t hapticsFrameSize = sizeof(int16_t) * mHapticsChannelCount;
         const size_t hapticsRingBufSizeInBytes = HapticsPlayback::getFrameCount(mMixPortConfig) * hapticsFrameSize;
 
         auto hapticsPalBufferConfig = mPlatform.getPalBufferConfig(hapticsRingBufSizeInBytes, hapticsRingBufCount);
         if (int32_t ret =
                  ::pal_stream_set_buffer_size(this->mHapticsPalHandle, nullptr, hapticsPalBufferConfig.get());
             ret) {
-            LOG(ERROR) << __func__ << mLogPrefix << " pal_stream_set_buffer_size failed!!! ret:" << ret;
+            // Khong huy audio khi haptic buffer bi tu choi.
+            LOG(ERROR) << __func__ << mLogPrefix << " haptics pal_stream_set_buffer_size failed!!! ret:"
+                       << ret << "; audio-only";
             ::pal_stream_close(mHapticsPalHandle);
             mHapticsPalHandle = nullptr;
-            return;
         }
     }
 
@@ -1168,10 +1282,16 @@ void StreamOutPrimary::configure() {
 
     if (mTag == Usecase::HAPTICS_PLAYBACK && mHapticsPalHandle) {
         if (int32_t ret = ::pal_stream_start(this->mHapticsPalHandle); ret) {
-            LOG(ERROR) << __func__ << mLogPrefix << " failed to start haptics stream. ret:" << ret;
+            // Khong huy ca audio khi haptic start fail (Sony/ACDB/BCLK).
+            LOG(ERROR) << __func__ << mLogPrefix << " failed to start haptics stream. ret:" << ret
+                       << "; audio-only";
             ::pal_stream_close(mHapticsPalHandle);
             mHapticsPalHandle = nullptr;
-            return;
+        } else {
+            // SonyCirrusDVS/haptics-dev mac dinh A2H; ep PCM + unmute A2H sau start.
+            if (property_get_bool("persist.vendor.audio.haptic_alsa_prefer", true)) {
+                setHapticsMixerSourcePcmLocked();
+            }
         }
     }
 
@@ -1279,11 +1399,16 @@ void StreamOutPrimary::shutdown_I() {
     if (mHapticsPalHandle != nullptr) {
         ::pal_stream_stop(mHapticsPalHandle);
         ::pal_stream_close(mHapticsPalHandle);
+        mHapticsPalHandle = nullptr;
         if (mHapticsBuffer) {
             mHapticsBuffer = nullptr;
         }
         mHapticsBufSize = 0;
     }
+    // Giai phong buffer va mixer haptic ke ca khi stream khong mo duoc.
+    mHapticsAudioBuffer = nullptr;
+    mHapticsAudioBufSize = 0;
+    releaseHapticMixerLocked();
 
     if (hasOutputVoipRxFlag(mMixPortConfig.flags.value()) ||
         hasOutputDeepBufferFlag(mMixPortConfig.flags.value())) {

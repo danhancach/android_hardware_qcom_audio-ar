@@ -12,6 +12,8 @@
 #include <qti-audio-core/PlatformStreamCallback.h>
 #include <qti-audio-core/Stream.h>
 
+struct mixer;
+
 namespace qti::audio::core {
 
 class StreamOutPrimary : public StreamOut,
@@ -144,12 +146,23 @@ class StreamOutPrimary : public StreamOut,
     ::aidl::android::media::audio::common::AudioPlaybackRate mPlaybackRate;
 
     //Haptics Usecase
-    int mHapticsChannelCount = 1;
+    // So kenh haptic nguon tu AF (1 hoac 2) va so kenh mo cho cs40 (luon 2: BCLK 1.536MHz).
+    uint8_t mHapticsSrcChannelCount = 1;
+    uint8_t mHapticsChannelCount = 2;
     std::unique_ptr<uint8_t[]> mHapticsBuffer{nullptr};
     size_t mHapticsBufSize{0};
+    // Buffer tam cho audio da tach kenh (tranh chong lan khi nen tai cho).
+    std::unique_ptr<uint8_t[]> mHapticsAudioBuffer{nullptr};
+    size_t mHapticsAudioBufSize{0};
+    int mHapticMixerCard_{-1};
+    struct mixer* mHapticMixer_{nullptr};
+    bool findCs40HapticAlsaDevice(int* card, int* device);
+    struct mixer* getHapticMixerLocked();
+    void releaseHapticMixerLocked();
+    int setHapticsMixerSourcePcmLocked();
     ::android::status_t convertBufferAndWrite(const void* buffer, size_t frameCount);
-    // This API splits and writes audio and haptics streams
-    ::android::status_t hapticsWrite(const void *buffer, size_t frameCount);
+    // Tach kenh audio/haptic; luon goi ca khi haptics stream khong mo duoc.
+    ::android::status_t hapticsWrite(const void* buffer, size_t frameCount);
 
     std::variant<std::monostate, PrimaryPlayback, DeepBufferPlayback, CompressPlayback,
                  PcmOffloadPlayback, VoipPlayback, SpatialPlayback, MMapPlayback, UllPlayback,

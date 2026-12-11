@@ -69,6 +69,7 @@ cc_library_shared {
         "libmediautils_vendor",
         "libmemunreachable",
         "libstagefright_foundation",
+        "libtinyalsa",
         "libutils",
         "libxml2",
         "qti-audio-types-aidl-V1-ndk",
