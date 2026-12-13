@@ -1,7 +1,8 @@
 service vendor.audio-hal-aidl /vendor/bin/hw/audiohalservice.qti
     class hal
     user audioserver
-    group audio media mediadrm drmrpc inet net_bt net_bt_admin net_bw_acct wakelock context_hub oem_2901 oem_2912
+    # Them oem_2993 (vendor_trimarea) de doc hieu chuan loa CS35L45 tu /dev/socket/tad
+    group audio media mediadrm drmrpc inet net_bt net_bt_admin net_bw_acct wakelock context_hub oem_2901 oem_2912 oem_2993
     capabilities BLOCK_SUSPEND SYS_NICE
     # Blob Dolby 1VII kiem tra device identity; libcutils remap model/device
     # trong dung process nay nen blob goc khong can patch
