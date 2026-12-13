@@ -261,8 +261,8 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
     </devicePorts>
     <routes>
         <route type="mix" sink="earpiece" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out" />
-        <route type="mix" sink="speaker_safe" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
-        <route type="mix" sink="speaker" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="speaker_safe" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
+        <route type="mix" sink="speaker" sources="primary_out,raw_out,deep_buffer_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
         <route type="mix" sink="wired_headset" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,deep_buffer_hires192_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
         <route type="mix" sink="wired_headphones" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,deep_buffer_hires192_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
         <route type="mix" sink="line_device_out" sources="primary_out,raw_out,deep_buffer_out,deep_buffer_hires96_out,deep_buffer_hires192_out,direct_pcm_out,compress_offload_out,voip_rx_source,mmap_no_irq_out,haptics_out,spatial_out" />
